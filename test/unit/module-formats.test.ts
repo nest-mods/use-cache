@@ -13,11 +13,13 @@ describe('package module formats', () => {
 
       const esm = await import('@nest-mods/use-cache');
       const cjs = createRequire(import.meta.url)('@nest-mods/use-cache');
+      const get = async () => 'shared';
       const cache = {
         clear: async () => true,
         del: async () => true,
-        get: async () => 'shared',
+        get,
         set: async () => true,
+        stores: [{ get }],
       };
 
       new esm.CacheService(cache);

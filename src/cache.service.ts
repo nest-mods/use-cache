@@ -14,7 +14,7 @@ export class CacheService {
   static async cacheGet<T>(key: string): Promise<T | undefined> {
     if (this.cache) {
       Logger.debug(`cache get ${key}`, 'CacheService.cacheGet');
-      const result = await this.cache.get<T>(key);
+      const result = await this.cache.stores[0].get<T>(key);
       return result;
     }
   }

@@ -99,12 +99,21 @@ describe('UseCacheModule.forRoot Redis integration', () => {
   });
 
   it('resets only the suite namespace', async () => {
-    await CacheService.cacheSet('reset-one', 'one');
-    await CacheService.cacheSet('reset-two', 'two');
-    await CacheService.cacheReset();
+    const redisClient = await redisStore.store.getClient();
+    const siblingKey = `${namespace}-sibling:preserved`;
 
-    assertEquals(await CacheService.cacheGet('reset-one'), undefined);
-    assertEquals(await CacheService.cacheGet('reset-two'), undefined);
+    try {
+      await redisClient.set(siblingKey, 'preserved');
+      await CacheService.cacheSet('reset-one', 'one');
+      await CacheService.cacheSet('reset-two', 'two');
+      await CacheService.cacheReset();
+
+      assertEquals(await CacheService.cacheGet('reset-one'), undefined);
+      assertEquals(await CacheService.cacheGet('reset-two'), undefined);
+      assertEquals(await redisClient.get(siblingKey), 'preserved');
+    } finally {
+      await redisClient.unlink(siblingKey);
+    }
   });
 });
 

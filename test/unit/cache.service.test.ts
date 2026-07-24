@@ -1,5 +1,7 @@
 import { assertEquals, assertRejects } from '@std/assert';
 import { beforeEach, describe, it } from '@std/testing/bdd';
+import { createCache } from 'cache-manager';
+import { Keyv } from 'keyv';
 
 import { CacheService } from '../../src/cache.service.ts';
 import { createCacheDouble, resetCacheService } from './cache-double.ts';
@@ -63,11 +65,12 @@ describe('CacheService', () => {
     ]);
   });
 
-  it('propagates cache backend errors', async () => {
-    const expected = new Error('cache unavailable');
-    const double = createCacheDouble();
-    double.cache.get = () => Promise.reject(expected);
-    new CacheService(double.cache);
+  it('propagates store read errors that cache-manager would swallow', async () => {
+    const expected = new Error('store read failed');
+    const store = new Keyv();
+    store.throwOnErrors = true;
+    store.store.get = () => Promise.reject(expected);
+    new CacheService(createCache({ stores: [store] }));
 
     await assertRejects(
       () => CacheService.cacheGet('key'),

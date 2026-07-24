@@ -22,6 +22,10 @@ export function createCacheDouble(
     set: [],
   };
 
+  const get = <T>(key: string) => {
+    calls.get.push(key);
+    return Promise.resolve(values.get(key) as T | undefined);
+  };
   const cache = {
     clear() {
       calls.clear += 1;
@@ -32,15 +36,13 @@ export function createCacheDouble(
       calls.del.push(key);
       return Promise.resolve(values.delete(key));
     },
-    get<T>(key: string) {
-      calls.get.push(key);
-      return Promise.resolve(values.get(key) as T | undefined);
-    },
+    get,
     set(key: string, value: unknown, ttl?: number) {
       calls.set.push({ key, ttl, value });
       values.set(key, value);
       return Promise.resolve(value);
     },
+    stores: [{ get }],
   } as unknown as Cache;
 
   return { cache, calls, values };

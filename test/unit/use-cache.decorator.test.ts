@@ -117,7 +117,11 @@ describe('UseCache', () => {
   it('propagates cache and method errors without writing a value', async () => {
     const cacheError = new Error('cache unavailable');
     const cacheFailure = createCacheDouble();
-    cacheFailure.cache.get = () => Promise.reject(cacheError);
+    Reflect.set(
+      cacheFailure.cache.stores[0],
+      'get',
+      () => Promise.reject(cacheError),
+    );
     new CacheService(cacheFailure.cache);
 
     class CacheFailureSubject {
