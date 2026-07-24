@@ -20,6 +20,9 @@ The main implementation areas are:
 - Use Node.js 24 or newer and Deno 2.9.3, matching the GitHub workflows.
 - Deno owns dependency installation, tasks, formatting, linting, checking, and
   tests. TypeScript 5.9.3 `tsc` owns only the ESM/CommonJS package build.
+- Prefer Deno task dependencies and quoted wildcard groups such as `build:*` and
+  `test:*` over manually chaining related `deno task` invocations. Keep
+  destructive prerequisites such as `clean` ordered before parallel work.
 - `package.json` is the dependency manifest and `deno.lock` is the only root
   dependency lock file. Do not add npm, pnpm, or Yarn lock files.
 - `@keyv/redis` and `keyv` are runtime dependencies because the package owns
@@ -45,10 +48,15 @@ The main implementation areas are:
   an `isGlobal` option.
 - `UseCacheModuleOptions` exposes only optional `host`, optional `port`,
   required `namespace`, and optional `ttl`. Preserve defaults of `127.0.0.1`,
-  `6379`, and `5 seconds`, and reject blank namespaces.
+  `6379`, and `5 seconds`; reject blank namespaces and Redis glob metacharacters
+  so namespace-scoped `SCAN` cannot cross prefixes.
 - Construct exactly one `@keyv/redis` store internally. Keep
-  `keyPrefixSeparator: ':'`, `useUnlink: true`, and fail-closed Redis/Keyv error
-  handling internal rather than exposing Keyv or cache-manager store options.
+  `keyPrefixSeparator: ':'`, `useUnlink: true`, the five-second connection
+  timeout, and fail-closed Redis/Keyv error handling internal rather than
+  exposing Keyv or cache-manager store options.
+- Preserve explicit error propagation workarounds for current upstream behavior:
+  Redis clear errors must become rejections, and reads must use the single Keyv
+  store because cache-manager otherwise converts read failures into misses.
 - `forRootAsync()` may expose only Nest `imports`, `inject`, and a `useFactory`
   that returns the simplified Redis options. Do not depend on `@nestjs/config`
   or assume a configuration key.

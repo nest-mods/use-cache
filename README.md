@@ -66,9 +66,10 @@ import { UseCacheModule } from '@nest-mods/use-cache';
 export class AppModule {}
 ```
 
-`namespace` is required and blank values are rejected. `host` defaults to
-`127.0.0.1`, `port` defaults to `6379`, and `ttl` defaults to `5 seconds`.
-Numeric TTL values are milliseconds.
+`namespace` is required. Blank values and Redis glob metacharacters (`*`, `?`,
+`[`, `]`, and `\\`) are rejected so namespace-scoped resets cannot match
+neighboring prefixes. `host` defaults to `127.0.0.1`, `port` defaults to `6379`,
+and `ttl` defaults to `5 seconds`. Numeric TTL values are milliseconds.
 
 `UseCacheModule` is always global. Store construction, the `':'` key prefix
 separator, and unlink-based deletion are internal details and are not public
