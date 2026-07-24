@@ -7,7 +7,8 @@ Method-result caching for NestJS 11, built on
 
 It provides:
 
-- a global cache module with synchronous and asynchronous registration;
+- a global, Redis-backed cache module with synchronous and asynchronous
+  registration;
 - a `UseCache()` method decorator with configurable keys, filters, and TTLs;
 - direct cache access and invalidation through `CacheService`;
 - readable TTL values such as `'5 seconds'`, with numeric TTLs in milliseconds;
@@ -19,12 +20,12 @@ It provides:
 - NestJS 11
 - `@nestjs/cache-manager` 3
 - `cache-manager` 7
-- Keyv 5
+- a reachable Redis server
 
 ## Installation
 
 ```bash
-npm install @nest-mods/use-cache @nestjs/cache-manager cache-manager keyv
+npm install @nest-mods/use-cache @nestjs/cache-manager cache-manager
 ```
 
 Nest applications normally already provide the other peer dependencies:
@@ -32,51 +33,46 @@ Nest applications normally already provide the other peer dependencies:
 
 ## Configuration
 
-### In-memory cache
-
-Import `UseCacheModule` once in the root application module:
+Import `UseCacheModule` once in the root application module and give its Redis
+keys a non-empty namespace:
 
 ```ts
 import { Module } from '@nestjs/common';
 import { UseCacheModule } from '@nest-mods/use-cache';
 
 @Module({
-  imports: [UseCacheModule.forRoot()],
+  imports: [UseCacheModule.forRoot({ namespace: 'my-api:cache' })],
 })
 export class AppModule {}
 ```
 
-The module is global. With no options, it uses the default in-memory store from
-`cache-manager`.
-
-### Redis cache
-
-Install the Keyv Redis adapter chosen by the application:
-
-```bash
-npm install @keyv/redis
-```
-
-Then pass normal `@nestjs/cache-manager` options to `forRoot()`:
+The package creates and owns one Redis store. Applications configure only the
+connection and cache namespace:
 
 ```ts
-import { createKeyv } from '@keyv/redis';
 import { Module } from '@nestjs/common';
 import { UseCacheModule } from '@nest-mods/use-cache';
 
 @Module({
   imports: [
     UseCacheModule.forRoot({
-      stores: [
-        createKeyv(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379', {
-          namespace: 'my-api:cache',
-        }),
-      ],
+      host: process.env.REDIS_HOST,
+      port: Number(process.env.REDIS_PORT ?? 6379),
+      namespace: 'my-api:cache',
+      ttl: '30 seconds',
     }),
   ],
 })
 export class AppModule {}
 ```
+
+`namespace` is required and blank values are rejected. `host` defaults to
+`127.0.0.1`, `port` defaults to `6379`, and `ttl` defaults to `5 seconds`.
+Numeric TTL values are milliseconds.
+
+`UseCacheModule` is always global. Store construction, the `':'` key prefix
+separator, and unlink-based deletion are internal details and are not public
+configuration options.
 
 Closing the Nest application with `await app.close()` disconnects stores owned
 by the underlying Nest cache module. Enabling process signal hooks remains the
@@ -84,12 +80,11 @@ responsibility of the consuming application.
 
 ### Asynchronous registration
 
-`forRootAsync()` accepts the regular Nest cache-manager async options. This
-example uses `@nestjs/config`, but this package does not depend on it or assume
-a specific configuration key:
+`forRootAsync()` accepts Nest `imports` and `inject`, while its factory returns
+the same simplified Redis options. This example uses `@nestjs/config`, but this
+package does not depend on it or assume a specific configuration key:
 
 ```ts
-import { createKeyv } from '@keyv/redis';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { UseCacheModule } from '@nest-mods/use-cache';
@@ -101,11 +96,10 @@ import { UseCacheModule } from '@nest-mods/use-cache';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        stores: [
-          createKeyv(config.getOrThrow<string>('REDIS_URL'), {
-            namespace: 'my-api:cache',
-          }),
-        ],
+        host: config.get<string>('REDIS_HOST', '127.0.0.1'),
+        port: config.get<number>('REDIS_PORT', 6379),
+        namespace: config.getOrThrow<string>('CACHE_NAMESPACE'),
+        ttl: config.get<number>('CACHE_TTL_MS', 5_000),
       }),
     }),
   ],
@@ -214,15 +208,15 @@ await CacheService.cacheReset();
 ```
 
 Calling these methods before Nest initializes `UseCacheModule` is a no-op and
-returns `undefined`. `cacheReset()` clears every entry visible to the configured
-cache store; use a dedicated Keyv namespace when sharing Redis.
+returns `undefined`. `cacheReset()` clears entries in the configured Redis
+namespace.
 
 ## Migrating from Pietra `libs/cache`
 
 Decorator and `CacheService` call sites keep the same API. Module configuration
 is the intentional change. Replace the old `imports: [MyCacheModule]`
 registration, which implicitly read `ConfigService.get('cache')`, with explicit
-cache-manager options:
+Redis parameters:
 
 ```ts
 import { Module } from '@nestjs/common';
@@ -231,6 +225,9 @@ import { UseCacheModule } from '@nest-mods/use-cache';
 @Module({
   imports: [
     UseCacheModule.forRoot({
+      host: process.env.REDIS_HOST,
+      port: Number(process.env.REDIS_PORT ?? 6379),
+      namespace: 'pietra-api:cache',
       ttl: 5_000,
     }),
   ],

@@ -2,9 +2,9 @@
 
 ## Project scope
 
-This repository publishes the NestJS 11 library `@nest-mods/use-cache`. Keep
-changes focused on the library, its Deno BDD tests, documentation, packaging,
-and release automation.
+This repository publishes the Redis-backed NestJS 11 library
+`@nest-mods/use-cache`. Keep changes focused on the library, its Deno BDD tests,
+documentation, packaging, and release automation.
 
 The main implementation areas are:
 
@@ -22,6 +22,9 @@ The main implementation areas are:
   tests. TypeScript 5.9.3 `tsc` owns only the ESM/CommonJS package build.
 - `package.json` is the dependency manifest and `deno.lock` is the only root
   dependency lock file. Do not add npm, pnpm, or Yarn lock files.
+- `@keyv/redis` and `keyv` are runtime dependencies because the package owns
+  Redis store construction. Consumers must not need to install an adapter or
+  construct a Keyv store themselves.
 - Restore dependencies with `deno install --frozen`. Do not use `npm install`
   for routine root-project setup.
 - Keep npm and Deno on their default registries when resolving dependencies.
@@ -38,8 +41,17 @@ The main implementation areas are:
   subpaths or the metadata-copy helper.
 - The supported root exports are `UseCacheModule`, its two option types,
   `CacheService`, `UseCache`, and `UseCacheOptions`.
-- Keep `UseCacheModule` global. `forRoot()` and `forRootAsync()` must pass
-  normal Nest cache-manager options without depending on `@nestjs/config`.
+- Keep `UseCacheModule` Redis-only and global through `@Global()`; do not expose
+  an `isGlobal` option.
+- `UseCacheModuleOptions` exposes only optional `host`, optional `port`,
+  required `namespace`, and optional `ttl`. Preserve defaults of `127.0.0.1`,
+  `6379`, and `5 seconds`, and reject blank namespaces.
+- Construct exactly one `@keyv/redis` store internally. Keep
+  `keyPrefixSeparator: ':'` and `useUnlink: true` internal rather than exposing
+  Keyv or cache-manager store options.
+- `forRootAsync()` may expose only Nest `imports`, `inject`, and a `useFactory`
+  that returns the simplified Redis options. Do not depend on `@nestjs/config`
+  or assume a configuration key.
 - Preserve the static `CacheService.cacheGet`, `cacheSet`, `cacheDel`, and
   `cacheReset` methods, including their initialization-time no-op behavior.
 - Preserve the default decorator key, the default five-second TTL, and numeric
@@ -70,9 +82,11 @@ git diff --check
 ```
 
 - Unit tests use `@std/testing` BDD, `@std/assert`, and standard Deno mock
-  tools. Do not add Jest, ts-jest, or Jest compatibility layers.
-- Integration tests use `@nestjs/testing`, a real `@keyv/redis` store, and one
-  random `use-cache:test:<uuid>` namespace per suite.
+  tools. Name test modules with the `*.test.ts` suffix; do not use `_test.ts`,
+  Jest, ts-jest, or Jest compatibility layers.
+- Integration tests use `@nestjs/testing`, the package's real internally
+  constructed Redis store, and one random `use-cache:test:<uuid>` namespace per
+  suite.
 - Local integration tests default to `redis://127.0.0.1:6379`. A `REDIS_URL`
   override must remain restricted to loopback hosts.
 - Reuse one Redis connection per suite. Clean only the suite namespace with the
