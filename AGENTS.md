@@ -47,8 +47,8 @@ The main implementation areas are:
   required `namespace`, and optional `ttl`. Preserve defaults of `127.0.0.1`,
   `6379`, and `5 seconds`, and reject blank namespaces.
 - Construct exactly one `@keyv/redis` store internally. Keep
-  `keyPrefixSeparator: ':'` and `useUnlink: true` internal rather than exposing
-  Keyv or cache-manager store options.
+  `keyPrefixSeparator: ':'`, `useUnlink: true`, and fail-closed Redis/Keyv error
+  handling internal rather than exposing Keyv or cache-manager store options.
 - `forRootAsync()` may expose only Nest `imports`, `inject`, and a `useFactory`
   that returns the simplified Redis options. Do not depend on `@nestjs/config`
   or assume a configuration key.

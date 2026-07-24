@@ -41,6 +41,8 @@ export function createCacheManagerOptions(
   const store = createKeyv(`redis://${host}:${port}`, {
     keyPrefixSeparator: ':',
     namespace: options.namespace,
+    throwOnConnectError: true,
+    throwOnErrors: true,
     useUnlink: true,
   });
 

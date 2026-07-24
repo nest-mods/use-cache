@@ -9,6 +9,9 @@ interface RedisAdapterView {
   client: { options: { url: string } };
   keyPrefixSeparator: string;
   namespace: string;
+  throwOnConnectError: boolean;
+  throwOnErrors: boolean;
+  useUnlink: boolean;
 }
 
 function onlyStore(options: CacheModuleOptions): Keyv {
@@ -44,6 +47,10 @@ describe('createCacheManagerOptions', () => {
       assertEquals(adapter.client.options.url, 'redis://127.0.0.1:6379');
       assertEquals(adapter.namespace, 'default-cache');
       assertEquals(adapter.keyPrefixSeparator, ':');
+      assertEquals(store.throwOnErrors, true);
+      assertEquals(adapter.throwOnConnectError, true);
+      assertEquals(adapter.throwOnErrors, true);
+      assertEquals(adapter.useUnlink, true);
     } finally {
       await store.disconnect();
     }
