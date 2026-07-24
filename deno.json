@@ -21,7 +21,7 @@
       "dependencies": ["build"],
       "command": "deno task 'test:*'"
     },
-    "test:unit": "deno test --quiet --allow-run=node test/unit",
+    "test:unit": "deno test --quiet test/unit",
     "test:integration": "deno test --quiet --allow-env=REDIS_URL,NEST_DEBUG --allow-net=127.0.0.1,localhost,[::1] test/integration"
   },
   "compilerOptions": {
