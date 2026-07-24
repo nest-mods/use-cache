@@ -1,0 +1,121 @@
+# Repository Guidelines
+
+## Project scope
+
+This repository publishes the NestJS 11 library `@nest-mods/use-cache`. Keep
+changes focused on the library, its Deno BDD tests, documentation, packaging,
+and release automation.
+
+The main implementation areas are:
+
+- `src/index.ts`: the public package entry point and export boundary;
+- `src/use-cache.module.ts`: synchronous and asynchronous Nest registration;
+- `src/cache.service.ts`: the historical static cache API;
+- `src/use-cache.decorator.ts`: method-result caching behavior;
+- `test/unit/`: isolated service and decorator tests;
+- `test/integration/`: real Nest and Redis integration tests.
+
+## Toolchain and dependencies
+
+- Use Node.js 24 or newer and Deno 2.9.3, matching the GitHub workflows.
+- Deno owns dependency installation, tasks, formatting, linting, checking, and
+  tests. TypeScript 5.9.3 `tsc` owns only the ESM/CommonJS package build.
+- `package.json` is the dependency manifest and `deno.lock` is the only root
+  dependency lock file. Do not add npm, pnpm, or Yarn lock files.
+- Restore dependencies with `deno install --frozen`. Do not use `npm install`
+  for routine root-project setup.
+- Keep npm and Deno on their default registries when resolving dependencies.
+  Never commit mirror registry URLs to `deno.lock` or repository config.
+- Preserve the TypeScript 5.9 dual-output build and Node.js 24 engine
+  requirement. Do not add an experimental TypeScript 7 task without a separate
+  compatibility decision.
+- Production source may use npm bare specifiers. Keep JSR imports confined to
+  tests and Deno-only tooling.
+
+## Public API and behavior
+
+- Keep public exports explicit in `src/index.ts`. Do not expose internal
+  subpaths or the metadata-copy helper.
+- The supported root exports are `UseCacheModule`, its two option types,
+  `CacheService`, `UseCache`, and `UseCacheOptions`.
+- Keep `UseCacheModule` global. `forRoot()` and `forRootAsync()` must pass
+  normal Nest cache-manager options without depending on `@nestjs/config`.
+- Preserve the static `CacheService.cacheGet`, `cacheSet`, `cacheDel`, and
+  `cacheReset` methods, including their initialization-time no-op behavior.
+- Preserve the default decorator key, the default five-second TTL, and numeric
+  TTL values in milliseconds.
+- Treat only `null` and `undefined` as misses or skipped writes. `false`, `0`,
+  and the empty string are valid cache values.
+- Keep `filter` as a complete cache bypass, preserve method `this` and
+  arguments, and copy Reflect metadata to wrapped methods.
+- Propagate backend and decorated-method failures. Do not silently introduce
+  fail-open behavior, single-flight caching, or different key serialization.
+- Any public behavior change requires focused BDD coverage and a README update.
+
+## Verification
+
+Start with the smallest relevant BDD test, then run the complete suite before a
+push or pull request:
+
+```bash
+deno install --frozen
+deno task fmt:check
+deno task lint
+deno task check
+deno task build
+deno task test:unit
+deno task test:integration
+npm pack --dry-run --json
+git diff --check
+```
+
+- Unit tests use `@std/testing` BDD, `@std/assert`, and standard Deno mock
+  tools. Do not add Jest, ts-jest, or Jest compatibility layers.
+- Integration tests use `@nestjs/testing`, a real `@keyv/redis` store, and one
+  random `use-cache:test:<uuid>` namespace per suite.
+- Local integration tests default to `redis://127.0.0.1:6379`. A `REDIS_URL`
+  override must remain restricted to loopback hosts.
+- Reuse one Redis connection per suite. Clean only the suite namespace with the
+  adapter's `SCAN`/`UNLINK` path, then disconnect it at suite teardown.
+- Never use `KEYS`, `FLUSHDB`, or `FLUSHALL` in tests. The repository must not
+  start, bundle, or otherwise manage a developer's local Redis instance.
+
+## Package contents
+
+- Published packages contain compiled output in `dist/` and production
+  TypeScript sources in `src/`.
+- `dist/esm` and `dist/cjs` must both include JavaScript, declarations, source
+  maps, and declaration maps. `dist/cjs/package.json` must declare CommonJS.
+- Keep `dist/cjs/cjs-entry.js` as the CommonJS package target that reuses the
+  ESM implementation. This prevents mixed-format consumers from receiving
+  different Nest class tokens or separate static `CacheService` state.
+- Tests, coverage data, workflow files, repository guidance, Deno configuration,
+  local tarballs, and temporary output must not be published. Keep
+  `package.json#files`, `.npmignore`, and the CI pack check aligned.
+- When packaging rules change, inspect the actual file list with
+  `npm pack --dry-run --json`.
+
+## CI and releases
+
+- `.github/workflows/ci.yml` is both the PR/main workflow and the reusable full
+  verification workflow. It runs quality, unit, pack-content, and Redis
+  integration checks.
+- `.github/workflows/publish.yml` runs only for pushed `v*` tags. The tag name
+  without `v` must equal `package.json#version`.
+- Publishing reuses the complete CI workflow, then uses npm Trusted Publishing
+  with GitHub Actions OIDC, public access, the official npm registry, and npm
+  provenance. Do not add a long-lived npm token.
+- A GitHub Release is created only after npm publishing succeeds.
+- Keep Node.js and Deno versions aligned across local guidance and both
+  workflows.
+- Do not create or push a version tag, publish to npm, merge a pull request, or
+  create a release unless the user explicitly requests that action.
+
+## Repository hygiene
+
+- Prefer targeted changes over broad refactors and do not modify unrelated files
+  while completing a task.
+- Do not commit generated `dist/`, coverage output, package tarballs, local IDE
+  settings, or temporary files.
+- Preserve existing user changes and inspect staged content before every logical
+  commit.

@@ -1,3 +1,292 @@
 # @nest-mods/use-cache
 
-NestJS method-result caching utilities.
+[![npm version](https://img.shields.io/npm/v/%40nest-mods%2Fuse-cache.svg)](https://www.npmjs.com/package/@nest-mods/use-cache)
+
+Method-result caching for NestJS 11, built on
+[`@nestjs/cache-manager`](https://github.com/nestjs/cache-manager).
+
+It provides:
+
+- a global cache module with synchronous and asynchronous registration;
+- a `UseCache()` method decorator with configurable keys, filters, and TTLs;
+- direct cache access and invalidation through `CacheService`;
+- readable TTL values such as `'5 seconds'`, with numeric TTLs in milliseconds;
+- native ESM and CommonJS package entry points.
+
+## Requirements
+
+- Node.js 24 or newer
+- NestJS 11
+- `@nestjs/cache-manager` 3
+- `cache-manager` 7
+- Keyv 5
+
+## Installation
+
+```bash
+npm install @nest-mods/use-cache @nestjs/cache-manager cache-manager keyv
+```
+
+Nest applications normally already provide the other peer dependencies:
+`@nestjs/common`, `@nestjs/core`, `reflect-metadata`, and `rxjs`.
+
+## Configuration
+
+### In-memory cache
+
+Import `UseCacheModule` once in the root application module:
+
+```ts
+import { Module } from '@nestjs/common';
+import { UseCacheModule } from '@nest-mods/use-cache';
+
+@Module({
+  imports: [UseCacheModule.forRoot()],
+})
+export class AppModule {}
+```
+
+The module is global. With no options, it uses the default in-memory store from
+`cache-manager`.
+
+### Redis cache
+
+Install the Keyv Redis adapter chosen by the application:
+
+```bash
+npm install @keyv/redis
+```
+
+Then pass normal `@nestjs/cache-manager` options to `forRoot()`:
+
+```ts
+import { createKeyv } from '@keyv/redis';
+import { Module } from '@nestjs/common';
+import { UseCacheModule } from '@nest-mods/use-cache';
+
+@Module({
+  imports: [
+    UseCacheModule.forRoot({
+      stores: [
+        createKeyv(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379', {
+          namespace: 'my-api:cache',
+        }),
+      ],
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+Closing the Nest application with `await app.close()` disconnects stores owned
+by the underlying Nest cache module. Enabling process signal hooks remains the
+responsibility of the consuming application.
+
+### Asynchronous registration
+
+`forRootAsync()` accepts the regular Nest cache-manager async options. This
+example uses `@nestjs/config`, but this package does not depend on it or assume
+a specific configuration key:
+
+```ts
+import { createKeyv } from '@keyv/redis';
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { UseCacheModule } from '@nest-mods/use-cache';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot(),
+    UseCacheModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        stores: [
+          createKeyv(config.getOrThrow<string>('REDIS_URL'), {
+            namespace: 'my-api:cache',
+          }),
+        ],
+      }),
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+The factory may return the options directly or return a promise.
+
+## Usage
+
+### Cache a method result
+
+`UseCache()` decorates asynchronous methods:
+
+```ts
+import { Injectable } from '@nestjs/common';
+import { UseCache } from '@nest-mods/use-cache';
+
+@Injectable()
+export class CatalogService {
+  @UseCache()
+  async findOne(id: string): Promise<Product> {
+    return this.products.findById(id);
+  }
+}
+```
+
+The default key is:
+
+```text
+ClassName#methodName:JSON.stringify(arguments)
+```
+
+The default TTL is `5 seconds`. A cached value is reused unless it is `null` or
+`undefined`; values such as `false`, `0`, and `''` are valid cache hits. Results
+that are `null` or `undefined` are not written to the cache.
+
+### Configure the TTL
+
+String TTLs use `ms` syntax. Numeric TTLs are always milliseconds, matching
+`cache-manager` and Keyv:
+
+```ts
+export class CatalogService {
+  @UseCache({ ttl: '30 seconds' })
+  async findFeatured(): Promise<Product[]> {
+    return this.products.findFeatured();
+  }
+
+  @UseCache({ ttl: 250 })
+  async findFastChanging(): Promise<Product[]> {
+    return this.products.findFastChanging();
+  }
+}
+```
+
+### Customize the key
+
+`getId` receives the original method arguments and produces the suffix after
+`ClassName#methodName:`:
+
+```ts
+export class CatalogService {
+  @UseCache({ getId: (id: string) => id })
+  async findOne(id: string): Promise<Product> {
+    return this.products.findById(id);
+  }
+}
+```
+
+For this example, `findOne('sku-1')` uses the key
+`CatalogService#findOne:sku-1`.
+
+### Bypass caching conditionally
+
+When `filter` returns `false`, the decorator calls the original method without a
+cache read or write:
+
+```ts
+export class CatalogService {
+  @UseCache({ filter: (_id: string, refresh: boolean) => !refresh })
+  async findOne(id: string, _refresh = false): Promise<Product> {
+    return this.products.findById(id);
+  }
+}
+```
+
+Cache backend errors and decorated method errors are propagated to the caller.
+Concurrent misses are not coalesced; each miss keeps the historical behavior of
+calling the decorated method independently.
+
+### Read, write, and invalidate directly
+
+`CacheService` keeps the existing static API:
+
+```ts
+import { CacheService } from '@nest-mods/use-cache';
+
+const key = 'CatalogService#findOne:sku-1';
+
+await CacheService.cacheSet(key, product, '30 seconds');
+const cached = await CacheService.cacheGet<Product>(key);
+await CacheService.cacheDel(key);
+await CacheService.cacheReset();
+```
+
+Calling these methods before Nest initializes `UseCacheModule` is a no-op and
+returns `undefined`. `cacheReset()` clears every entry visible to the configured
+cache store; use a dedicated Keyv namespace when sharing Redis.
+
+## Migrating from Pietra `libs/cache`
+
+Decorator and `CacheService` call sites keep the same API. Module configuration
+is the intentional change. Replace the old `imports: [MyCacheModule]`
+registration, which implicitly read `ConfigService.get('cache')`, with explicit
+cache-manager options:
+
+```ts
+import { Module } from '@nestjs/common';
+import { UseCacheModule } from '@nest-mods/use-cache';
+
+@Module({
+  imports: [
+    UseCacheModule.forRoot({
+      ttl: 5_000,
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+For configuration resolved through dependency injection, use
+`UseCacheModule.forRootAsync()` as shown earlier. The package does not export
+`MyCacheModule` and has no dependency on `@nestjs/config`.
+
+## Public API
+
+The package root exports:
+
+- `UseCacheModule`
+- `UseCacheModuleOptions`
+- `UseCacheModuleAsyncOptions`
+- `CacheService`
+- `UseCache`
+- `UseCacheOptions`
+
+No internal subpaths are exported.
+
+## Development and build
+
+Deno 2.9.3 manages dependency installation, tasks, formatting, linting, type
+checking, and BDD tests. TypeScript 5.9.3 `tsc` is used only to compile the Node
+package:
+
+```bash
+deno install --frozen
+deno task fmt:check
+deno task lint
+deno task check
+deno task build
+deno task test:unit
+deno task test:integration
+```
+
+The integration suite expects Redis at `redis://127.0.0.1:6379`. `REDIS_URL` may
+override the URL only with another loopback host; the repository does not start
+Redis locally.
+
+TypeScript 7 is not part of the initial build. The published package is pinned
+to the verified TypeScript 5.9 dual-output path until a later ESM-first or new
+dual-output design is validated.
+
+## Module formats
+
+The package provides conditional exports for native ESM and CommonJS, with
+matching TypeScript declarations, source maps, and declaration maps for each
+branch. On Node.js 24, the CommonJS entry synchronously reuses the ESM
+implementation so mixed-format module graphs receive identical Nest class
+tokens and share `CacheService` state.
+
+## License
+
+MIT
