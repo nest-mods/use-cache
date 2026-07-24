@@ -262,8 +262,8 @@ package:
 
 ```bash
 deno install --frozen
-deno task fmt:check
-deno task lint
+deno fmt --check
+deno lint --quiet
 deno task check
 deno task build
 deno task test:unit

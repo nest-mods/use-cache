@@ -83,13 +83,12 @@ push or pull request:
 
 ```bash
 deno install --frozen
-deno task fmt:check
-deno task lint
+deno fmt --check
+deno lint --quiet
 deno task check
 deno task build
 deno task test:unit
 deno task test:integration
-npm pack --dry-run --json
 git diff --check
 ```
 
@@ -117,15 +116,12 @@ git diff --check
   different Nest class tokens or separate static `CacheService` state.
 - Tests, coverage data, workflow files, repository guidance, Deno configuration,
   local tarballs, and temporary output must not be published. Keep
-  `package.json#files`, `.npmignore`, and the CI pack check aligned.
-- When packaging rules change, inspect the actual file list with
-  `npm pack --dry-run --json`.
+  `package.json#files` and `.npmignore` aligned.
 
 ## CI and releases
 
 - `.github/workflows/ci.yml` is both the PR/main workflow and the reusable full
-  verification workflow. It runs quality, unit, pack-content, and Redis
-  integration checks.
+  verification workflow. It runs quality, unit, and Redis integration checks.
 - `.github/workflows/publish.yml` runs only for pushed `v*` tags. The tag name
   without `v` must equal `package.json#version`.
 - Publishing reuses the complete CI workflow, then uses npm Trusted Publishing

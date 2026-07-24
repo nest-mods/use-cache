@@ -14,9 +14,6 @@
       "command": "deno task 'build:*'"
     },
     "check": "deno check --quiet src/index.ts test/**/*.ts",
-    "fmt": "deno fmt",
-    "fmt:check": "deno fmt --check",
-    "lint": "deno lint --quiet",
     "test": {
       "dependencies": ["build"],
       "command": "deno task 'test:*'"
