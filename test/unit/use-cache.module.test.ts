@@ -1,0 +1,72 @@
+import { assertEquals, assertThrows } from '@std/assert';
+import { describe, it } from '@std/testing/bdd';
+import type { CacheModuleOptions } from '@nestjs/cache-manager';
+import type { Keyv } from 'keyv';
+
+import { createCacheManagerOptions } from '../../src/use-cache.module.ts';
+
+interface RedisAdapterView {
+  client: { options: { url: string } };
+  keyPrefixSeparator: string;
+  namespace: string;
+}
+
+function onlyStore(options: CacheModuleOptions): Keyv {
+  if (!Array.isArray(options.stores)) {
+    throw new Error('Expected cache-manager stores to be an array');
+  }
+
+  assertEquals(options.stores.length, 1);
+  return options.stores[0] as Keyv;
+}
+
+function adapterView(store: Keyv): RedisAdapterView {
+  return store.store as unknown as RedisAdapterView;
+}
+
+describe('createCacheManagerOptions', () => {
+  it('rejects an empty namespace before creating a Redis store', () => {
+    assertThrows(
+      () => createCacheManagerOptions({ namespace: '  ' }),
+      Error,
+      'namespace must not be empty',
+    );
+  });
+
+  it('creates one Redis store with hidden defaults', async () => {
+    const options = createCacheManagerOptions({ namespace: 'default-cache' });
+    const store = onlyStore(options);
+
+    try {
+      const adapter = adapterView(store);
+
+      assertEquals(options.ttl, 5_000);
+      assertEquals(adapter.client.options.url, 'redis://127.0.0.1:6379');
+      assertEquals(adapter.namespace, 'default-cache');
+      assertEquals(adapter.keyPrefixSeparator, ':');
+    } finally {
+      await store.disconnect();
+    }
+  });
+
+  it('uses the configured host, port, namespace, and TTL', async () => {
+    const options = createCacheManagerOptions({
+      host: 'cache.internal',
+      namespace: 'custom-cache',
+      port: 6380,
+      ttl: '2 minutes',
+    });
+    const store = onlyStore(options);
+
+    try {
+      const adapter = adapterView(store);
+
+      assertEquals(options.ttl, 120_000);
+      assertEquals(adapter.client.options.url, 'redis://cache.internal:6380');
+      assertEquals(adapter.namespace, 'custom-cache');
+      assertEquals(adapter.keyPrefixSeparator, ':');
+    } finally {
+      await store.disconnect();
+    }
+  });
+});
