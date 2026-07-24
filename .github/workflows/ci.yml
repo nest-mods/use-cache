@@ -70,6 +70,12 @@ jobs:
             'src/index.ts',
           ];
           const missing = required.filter((path) => !paths.includes(path));
+          const missingMaps = paths
+            .filter((path) =>
+              path.startsWith('dist/') &&
+              (path.endsWith('.js') || path.endsWith('.d.ts'))
+            )
+            .filter((path) => !paths.includes(`${path}.map`));
           const forbidden = paths.filter((path) =>
             path.startsWith('.github/') ||
             path.startsWith('test/') ||
@@ -80,8 +86,8 @@ jobs:
             /(?:_test|\.test|\.spec)\.[cm]?[jt]sx?$/.test(path)
           );
 
-          if (missing.length || forbidden.length) {
-            console.error({ missing, forbidden });
+          if (missing.length || missingMaps.length || forbidden.length) {
+            console.error({ missing, missingMaps, forbidden });
             process.exit(1);
           }
 
