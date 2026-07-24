@@ -6,15 +6,21 @@
     "@std/testing/mock": "jsr:@std/testing@1.0.19/mock"
   },
   "tasks": {
-    "clean": "deno eval --quiet \"try { await Deno.remove('dist', { recursive: true }); } catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error; }\"",
+    "clean": "rm -rf dist",
     "build:esm": "tsc -p tsconfig.build.json",
     "build:cjs": "tsc -p tsconfig.cjs.json && deno eval --quiet \"await Deno.writeTextFile('dist/cjs/package.json', '{\\\"type\\\":\\\"commonjs\\\"}\\n')\"",
-    "build": "deno task clean && deno task build:esm && deno task build:cjs",
+    "build": {
+      "dependencies": ["clean"],
+      "command": "deno task 'build:*'"
+    },
     "check": "deno check --quiet src/index.ts test/**/*.ts",
     "fmt": "deno fmt",
     "fmt:check": "deno fmt --check",
     "lint": "deno lint --quiet",
-    "test": "deno task test:unit && deno task test:integration",
+    "test": {
+      "dependencies": ["build"],
+      "command": "deno task 'test:*'"
+    },
     "test:unit": "deno test --quiet --allow-run=node test/unit",
     "test:integration": "deno test --quiet --allow-env=REDIS_URL,NEST_DEBUG --allow-net=127.0.0.1,localhost,[::1] test/integration"
   },
