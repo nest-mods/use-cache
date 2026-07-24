@@ -25,9 +25,13 @@ The main implementation areas are:
   destructive prerequisites such as `clean` ordered before parallel work.
 - `package.json` is the dependency manifest and `deno.lock` is the only root
   dependency lock file. Do not add npm, pnpm, or Yarn lock files.
-- `@keyv/redis` and `keyv` are runtime dependencies because the package owns
-  Redis store construction. Consumers must not need to install an adapter or
-  construct a Keyv store themselves.
+- `@nestjs/cache-manager`, `cache-manager`, `@keyv/redis`, and `keyv` are
+  runtime dependencies because the package owns cache and Redis store
+  construction. Consumers must not need to install those implementation packages
+  or construct a Keyv store themselves.
+- Keep `@nestjs/common`, `@nestjs/core`, and version-agnostic `reflect-metadata`
+  as peers. `rxjs` is needed only by the Nest development/test stack here and is
+  not part of this package's peer contract.
 - Restore dependencies with `deno install --frozen`. Do not use `npm install`
   for routine root-project setup.
 - Keep npm and Deno on their default registries when resolving dependencies.

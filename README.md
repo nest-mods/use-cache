@@ -25,11 +25,12 @@ It provides:
 ## Installation
 
 ```bash
-npm install @nest-mods/use-cache @nestjs/cache-manager cache-manager
+npm install @nest-mods/use-cache
 ```
 
-Nest applications normally already provide the other peer dependencies:
-`@nestjs/common`, `@nestjs/core`, `reflect-metadata`, and `rxjs`.
+The package installs `@nestjs/cache-manager`, `cache-manager`, and its Redis
+adapter directly. Nest applications normally already provide the peer
+dependencies: `@nestjs/common`, `@nestjs/core`, and `reflect-metadata`.
 
 ## Configuration
 
