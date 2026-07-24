@@ -11,7 +11,7 @@ import { createCacheDouble, resetCacheService } from './cache-double.ts';
 describe('UseCache', () => {
   beforeEach(() => resetCacheService(CacheService));
 
-  it('uses the default key and writes a miss with the default TTL', async () => {
+  it('uses the default key and defers TTL to the cache configuration', async () => {
     const double = createCacheDouble();
     new CacheService(double.cache);
 
@@ -32,7 +32,7 @@ describe('UseCache', () => {
     assertEquals(double.calls.set, [{
       key: 'Subject#load:["one"]',
       value: 'loaded:one',
-      ttl: 5_000,
+      ttl: undefined,
     }]);
   });
 

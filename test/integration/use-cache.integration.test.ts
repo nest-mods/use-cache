@@ -24,6 +24,7 @@ function onlyStore(cache: Cache): Keyv {
 
 describe('UseCacheModule.forRoot Redis integration', () => {
   const connection = resolveRedisConnection(Deno.env.get('REDIS_URL'));
+  const moduleTtl = 30_000;
   const namespace = `use-cache:test:${crypto.randomUUID()}`;
 
   let cache: Cache;
@@ -40,7 +41,7 @@ describe('UseCacheModule.forRoot Redis integration', () => {
 
   @Module({
     imports: [
-      UseCacheModule.forRoot({ ...connection, namespace }),
+      UseCacheModule.forRoot({ ...connection, namespace, ttl: moduleTtl }),
       FeatureModule,
     ],
   })
@@ -89,6 +90,27 @@ describe('UseCacheModule.forRoot Redis integration', () => {
     assertEquals(await subject.load('one'), 'redis:one:1');
     assertEquals(await subject.load('one'), 'redis:one:1');
     assertEquals(subject.calls, 1);
+  });
+
+  it('uses the module TTL when the decorator omits an override', async () => {
+    class Subject {
+      @UseCache()
+      load(id: string): Promise<string> {
+        return Promise.resolve(`redis:${id}`);
+      }
+    }
+
+    const startedAt = Date.now();
+    await new Subject().load('module-ttl');
+
+    const expiresAt = await cache.ttl('Subject#load:["module-ttl"]');
+    const finishedAt = Date.now();
+    assertEquals(
+      typeof expiresAt === 'number' &&
+        expiresAt >= startedAt + moduleTtl &&
+        expiresAt <= finishedAt + moduleTtl,
+      true,
+    );
   });
 
   it('deletes one cached value', async () => {

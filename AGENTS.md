@@ -66,8 +66,8 @@ The main implementation areas are:
   or assume a configuration key.
 - Preserve the static `CacheService.cacheGet`, `cacheSet`, `cacheDel`, and
   `cacheReset` methods, including their initialization-time no-op behavior.
-- Preserve the default decorator key, the default five-second TTL, and numeric
-  TTL values in milliseconds.
+- Preserve the default decorator key, the module-level default five-second TTL,
+  decorator TTL override precedence, and numeric TTL values in milliseconds.
 - Treat only `null` and `undefined` as misses or skipped writes. `false`, `0`,
   and the empty string are valid cache values.
 - Keep `filter` as a complete cache bypass, preserve method `this` and

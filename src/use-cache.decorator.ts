@@ -11,10 +11,10 @@ export interface UseCacheOptions {
 }
 
 export function UseCache(options?: Partial<UseCacheOptions>) {
-  const resolvedOptions: UseCacheOptions = {
+  const resolvedOptions = {
     getId: options?.getId ?? ((...args) => JSON.stringify(args)),
     filter: options?.filter ?? (() => true),
-    ttl: options?.ttl ?? '5 seconds',
+    ttl: options?.ttl,
   };
 
   return (

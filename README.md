@@ -71,6 +71,8 @@ export class AppModule {}
 `[`, `]`, and `\`) are rejected so namespace-scoped resets cannot match
 neighboring prefixes. `host` defaults to `127.0.0.1`, `port` defaults to `6379`,
 and `ttl` defaults to `5 seconds`. Numeric TTL values are milliseconds.
+`@UseCache()` and `CacheService.cacheSet()` inherit this TTL when they do not
+provide an override.
 
 `UseCacheModule` is always global. Store construction, the `':'` key prefix
 separator, and unlink-based deletion are internal details and are not public
@@ -136,14 +138,16 @@ The default key is:
 ClassName#methodName:JSON.stringify(arguments)
 ```
 
-The default TTL is `5 seconds`. A cached value is reused unless it is `null` or
-`undefined`; values such as `false`, `0`, and `''` are valid cache hits. Results
-that are `null` or `undefined` are not written to the cache.
+`@UseCache()` inherits the module TTL, which defaults to `5 seconds`. A cached
+value is reused unless it is `null` or `undefined`; values such as `false`, `0`,
+and `''` are valid cache hits. Results that are `null` or `undefined` are not
+written to the cache.
 
 ### Configure the TTL
 
 String TTLs use `ms` syntax. Numeric TTLs are always milliseconds, matching
-`cache-manager` and Keyv:
+`cache-manager` and Keyv. A decorator TTL overrides the module TTL for that
+method:
 
 ```ts
 export class CatalogService {
