@@ -68,7 +68,7 @@ export class AppModule {}
 ```
 
 `namespace` is required. Blank values and Redis glob metacharacters (`*`, `?`,
-`[`, `]`, and `\\`) are rejected so namespace-scoped resets cannot match
+`[`, `]`, and `\`) are rejected so namespace-scoped resets cannot match
 neighboring prefixes. `host` defaults to `127.0.0.1`, `port` defaults to `6379`,
 and `ttl` defaults to `5 seconds`. Numeric TTL values are milliseconds.
 
