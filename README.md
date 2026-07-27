@@ -217,34 +217,6 @@ Calling these methods before Nest initializes `UseCacheModule` is a no-op and
 returns `undefined`. `cacheReset()` clears entries in the configured Redis
 namespace.
 
-## Migrating from Pietra `libs/cache`
-
-Decorator and `CacheService` call sites keep the same API. Module configuration
-is the intentional change. Replace the old `imports: [MyCacheModule]`
-registration, which implicitly read `ConfigService.get('cache')`, with explicit
-Redis parameters:
-
-```ts
-import { Module } from '@nestjs/common';
-import { UseCacheModule } from '@nest-mods/use-cache';
-
-@Module({
-  imports: [
-    UseCacheModule.forRoot({
-      host: process.env.REDIS_HOST,
-      port: Number(process.env.REDIS_PORT ?? 6379),
-      namespace: 'pietra-api:cache',
-      ttl: 5_000,
-    }),
-  ],
-})
-export class AppModule {}
-```
-
-For configuration resolved through dependency injection, use
-`UseCacheModule.forRootAsync()` as shown earlier. The package does not export
-`MyCacheModule` and has no dependency on `@nestjs/config`.
-
 ## Public API
 
 The package root exports:
