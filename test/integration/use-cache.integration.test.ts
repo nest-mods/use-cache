@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Injectable, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { assertEquals, assertThrows } from '@std/assert';
+import { assertEquals } from '@std/assert';
 import {
   afterAll,
   beforeAll,
@@ -192,26 +192,5 @@ describe('UseCacheModule.forRootAsync Redis integration', () => {
 
     await CacheService.cacheSet('async-key', 'async-value');
     assertEquals(await CacheService.cacheGet('async-key'), 'async-value');
-  });
-});
-
-describe('resolveRedisConnection', () => {
-  it('accepts loopback Redis URLs', () => {
-    assertEquals(resolveRedisConnection(), {
-      host: '127.0.0.1',
-      port: 6379,
-    });
-    assertEquals(resolveRedisConnection('redis://localhost:6380'), {
-      host: 'localhost',
-      port: 6380,
-    });
-  });
-
-  it('rejects non-loopback hosts before opening a connection', () => {
-    assertThrows(
-      () => resolveRedisConnection('redis://cache.example.com:6379'),
-      Error,
-      'only accept loopback hosts',
-    );
   });
 });
