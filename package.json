@@ -1,6 +1,6 @@
 {
   "name": "@nest-mods/use-cache",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Method-result caching utilities for NestJS.",
   "type": "module",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "LICENSE",
     "README.md"
   ],
-  "main": "./dist/cjs/cjs-entry.js",
+  "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/esm/index.d.ts",
   "exports": {
@@ -38,7 +38,7 @@
       },
       "require": {
         "types": "./dist/cjs/index.d.ts",
-        "default": "./dist/cjs/cjs-entry.js"
+        "default": "./dist/cjs/index.js"
       },
       "default": "./dist/esm/index.js"
     }

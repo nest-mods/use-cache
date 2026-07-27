@@ -111,9 +111,8 @@ git diff --check
   TypeScript sources in `src/`.
 - `dist/esm` and `dist/cjs` must both include JavaScript, declarations, source
   maps, and declaration maps. `dist/cjs/package.json` must declare CommonJS.
-- Keep `dist/cjs/cjs-entry.js` as the CommonJS package target that reuses the
-  ESM implementation. This prevents mixed-format consumers from receiving
-  different Nest class tokens or separate static `CacheService` state.
+- Keep the CommonJS `main` and `exports.require` targets on `dist/cjs/index.js`,
+  matching the independently compiled CommonJS graph.
 - Tests, coverage data, workflow files, repository guidance, Deno configuration,
   local tarballs, and temporary output must not be published. Keep
   `package.json#files` and `.npmignore` aligned.

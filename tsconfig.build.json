@@ -7,8 +7,5 @@
   },
   "include": [
     "src/**/*.ts"
-  ],
-  "exclude": [
-    "src/cjs-entry.ts"
   ]
 }
