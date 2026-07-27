@@ -135,8 +135,63 @@ export class CatalogService {
 The default key is:
 
 ```text
-ClassName#methodName:JSON.stringify(arguments)
+ClassName#methodName:v1:<22-character Base64URL digest>
 ```
+
+The digest is computed from a typed, length-delimited canonical encoding of the
+arguments. It keeps argument text out of Redis keys, sorts plain-object keys,
+preserves Array/Map/Set order, distinguishes sparse array holes from explicit
+`undefined`, and retains exact UTF-16 code units (including lone surrogates).
+The v1 encoder supports:
+
+- `null`, `undefined`, booleans, strings, numbers (including `-0`, `NaN`, and
+  both infinities), and bigint;
+- Arrays and plain data objects with `Object.prototype` or a null prototype;
+- Date, RegExp (including `lastIndex`), Buffer, ArrayBuffer, DataView, and all
+  typed-array kinds available in Node.js 24;
+- Map and Set, with insertion order participating in the key.
+
+Functions, Symbols and symbol properties, accessors, Promise, WeakMap, WeakSet,
+SharedArrayBuffer and its views, Proxy, custom class instances/subclasses,
+cycles, and unsupported custom properties throw a path-aware `TypeError` before
+the cache or decorated method is called. Use `getId` to select a stable business
+identity for those values. Supported objects and built-ins must come from the
+current JavaScript realm; cross-realm instances also require `getId`. Non-cyclic
+shared references are encoded by value.
+
+The v1 complexity limits are depth 64, 4096 properties/entries per Object, Map,
+or Set, and 32768 work units across the complete argument graph. These limits
+make the worst supported input deterministic. Work counts the argument root,
+each value, each container entry or present Array index, and each indexed Buffer
+or typed-array element. Exceeding a limit requires a custom `getId`; large
+random-access binary inputs can use ArrayBuffer or DataView without per-byte
+work charges.
+
+Canonical encodings up to 64 KiB fully participate in the digest. Larger
+encodings use a deterministic projection containing a 16 KiB head, 16 KiB tail,
+and 32 seeded 1 KiB samples from consecutive middle strata, together with the
+original lengths, collection shape, and sample positions. The decorator warns
+once per method per process when this happens, without logging argument values.
+Sampling is approximate: arguments that differ only outside sampled regions can
+intentionally share a key. Use `getId` whenever exact identity or
+argument-specific invalidation is required.
+
+v1 compresses the canonical encoding with MD5 and Base64URL. Random collisions
+are sufficiently unlikely for ordinary cache identities, but MD5 does not resist
+an attacker deliberately constructing collisions. The digest is also not
+encryption; low-entropy inputs may still be guessable. Applications with
+adversarial key inputs must use a suitable custom `getId` strategy.
+
+This format replaces the former `JSON.stringify(arguments)` key directly. The
+decorator does not read or migrate old keys, so deployments get a cold cache and
+old entries expire under their existing TTLs. After v1 is released, any change
+to canonical encoding, type tags, sampling, or identity-affecting limits must
+use a new protocol version.
+
+The readable `ClassName#methodName` prefix is unchanged. Two decorated methods
+with the same class and method names in one Redis namespace can still collide;
+include an application discriminator in a custom `getId` when that situation is
+possible.
 
 `@UseCache()` inherits the module TTL, which defaults to `5 seconds`. A cached
 value is reused unless it is `null` or `undefined`; values such as `false`, `0`,
@@ -179,6 +234,11 @@ export class CatalogService {
 
 For this example, `findOne('sku-1')` uses the key
 `CatalogService#findOne:sku-1`.
+
+Custom IDs completely bypass v1 encoding and hashing. Their suffix is written to
+Redis unchanged, so the application is responsible for determinism, length, and
+avoiding sensitive plaintext. A custom ID is the supported way to reproduce a
+key for precise `CacheService.cacheDel()` invalidation.
 
 ### Bypass caching conditionally
 
@@ -244,11 +304,18 @@ deno task check
 deno task build
 deno task test:unit
 deno task test:integration
+deno task performance
 ```
 
 The integration suite expects Redis at `redis://127.0.0.1:6379`. `REDIS_URL` may
 override the URL only with another loopback host; the repository does not start
 Redis locally.
+
+`deno task performance` builds the package and then runs the cache-key harness
+under normal Node.js 24 JIT settings. It warms each maximum-complexity exact and
+sampled fixture three times, measures 20 serial runs, reports p50/p95, targets a
+100 ms p50, and fails when either p95 exceeds 200 ms. Pull requests and main
+pushes run the same gate in the dedicated cache-key performance workflow.
 
 TypeScript 7 is not part of the initial build. The published package is pinned
 to the verified TypeScript 5.9 dual-output path until a later ESM-first or new

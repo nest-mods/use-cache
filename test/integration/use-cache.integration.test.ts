@@ -90,6 +90,36 @@ describe('UseCacheModule.forRoot Redis integration', () => {
     assertEquals(await subject.load('one'), 'redis:one:1');
     assertEquals(await subject.load('one'), 'redis:one:1');
     assertEquals(subject.calls, 1);
+    assertEquals(
+      await cache.get('Subject#load:v1:845qE85R0M3Yn97rPh2zFg'),
+      'redis:one:1',
+    );
+  });
+
+  it('does not read the retired JSON.stringify key', async () => {
+    class Subject {
+      calls = 0;
+
+      @UseCache()
+      load(id: string): Promise<string> {
+        this.calls += 1;
+        return Promise.resolve(`redis:${id}:${this.calls}`);
+      }
+    }
+
+    await cache.set('Subject#load:["legacy"]', 'retired-value');
+    const subject = new Subject();
+
+    assertEquals(await subject.load('legacy'), 'redis:legacy:1');
+    assertEquals(subject.calls, 1);
+    assertEquals(
+      await cache.get('Subject#load:v1:zC3IIu4tnH3mlCrMOaAZEg'),
+      'redis:legacy:1',
+    );
+    assertEquals(
+      await cache.get('Subject#load:["legacy"]'),
+      'retired-value',
+    );
   });
 
   it('uses the module TTL when the decorator omits an override', async () => {
@@ -103,7 +133,9 @@ describe('UseCacheModule.forRoot Redis integration', () => {
     const startedAt = Date.now();
     await new Subject().load('module-ttl');
 
-    const expiresAt = await cache.ttl('Subject#load:["module-ttl"]');
+    const expiresAt = await cache.ttl(
+      'Subject#load:v1:k2gDruNjuPPfYrbtgYgXxg',
+    );
     const finishedAt = Date.now();
     assertEquals(
       typeof expiresAt === 'number' &&

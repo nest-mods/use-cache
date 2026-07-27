@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { SetMetadata } from '@nestjs/common';
+import { Logger, SetMetadata } from '@nestjs/common';
 import { assertEquals, assertRejects } from '@std/assert';
 import { beforeEach, describe, it } from '@std/testing/bdd';
 
@@ -28,9 +28,11 @@ describe('UseCache', () => {
     const subject = new Subject();
     assertEquals(await subject.load('one'), 'loaded:one');
     assertEquals(subject.calls, 1);
-    assertEquals(double.calls.get, ['Subject#load:["one"]']);
+    assertEquals(double.calls.get, [
+      'Subject#load:v1:845qE85R0M3Yn97rPh2zFg',
+    ]);
     assertEquals(double.calls.set, [{
-      key: 'Subject#load:["one"]',
+      key: 'Subject#load:v1:845qE85R0M3Yn97rPh2zFg',
       value: 'loaded:one',
       ttl: undefined,
     }]);
@@ -38,7 +40,7 @@ describe('UseCache', () => {
 
   it('treats false, zero, and the empty string as cache hits', async () => {
     for (const value of [false, 0, '']) {
-      const key = 'Subject#load:[]';
+      const key = 'Subject#load:v1:eXoCf5sntOt1nLqKz40q7w';
       const double = createCacheDouble(new Map([[key, value]]));
       new CacheService(double.cache);
 
@@ -64,13 +66,13 @@ describe('UseCache', () => {
     new CacheService(double.cache);
 
     class Subject {
-      @UseCache({ filter: (enabled) => enabled })
-      load(_enabled: boolean): Promise<string> {
+      @UseCache({ filter: () => false })
+      load(_unsupported: unknown): Promise<string> {
         return Promise.resolve('fresh');
       }
     }
 
-    assertEquals(await new Subject().load(false), 'fresh');
+    assertEquals(await new Subject().load(Symbol('bypassed')), 'fresh');
     assertEquals(double.calls.get, []);
     assertEquals(double.calls.set, []);
   });
@@ -95,6 +97,96 @@ describe('UseCache', () => {
       value: 'subject:a:b',
       ttl: 90,
     }]);
+  });
+
+  it('lets a custom id completely bypass default-key validation', async () => {
+    const double = createCacheDouble();
+    new CacheService(double.cache);
+    const unsupported = () => 'function argument';
+
+    class Subject {
+      @UseCache({ getId: () => 'manual-id' })
+      load(value: unknown): Promise<unknown> {
+        return Promise.resolve(value);
+      }
+    }
+
+    assertEquals(await new Subject().load(unsupported), unsupported);
+    assertEquals(double.calls.get, ['Subject#load:manual-id']);
+    assertEquals(double.calls.set[0].key, 'Subject#load:manual-id');
+  });
+
+  it('does not touch cache or call the method when key building fails', async () => {
+    const double = createCacheDouble();
+    new CacheService(double.cache);
+
+    class Subject {
+      calls = 0;
+
+      @UseCache()
+      load(_unsupported: unknown): Promise<string> {
+        this.calls += 1;
+        return Promise.resolve('unexpected');
+      }
+    }
+
+    const subject = new Subject();
+    await assertRejects(
+      () => subject.load(() => undefined),
+      TypeError,
+      'args[0]',
+    );
+    assertEquals(subject.calls, 0);
+    assertEquals(double.calls.get, []);
+    assertEquals(double.calls.set, []);
+  });
+
+  it('warns once per method when default-key sampling is approximate', async () => {
+    const double = createCacheDouble();
+    new CacheService(double.cache);
+    const secret = `never-log-this-${'x'.repeat(40 * 1024)}`;
+    const warnings: unknown[][] = [];
+    const originalWarn = Logger.warn;
+    Logger.warn = ((...args: unknown[]) => {
+      warnings.push(args);
+    }) as typeof Logger.warn;
+
+    try {
+      class Subject {
+        @UseCache()
+        load(value: string): Promise<number> {
+          return Promise.resolve(value.length);
+        }
+
+        @UseCache()
+        refresh(value: string): Promise<number> {
+          return Promise.resolve(value.length);
+        }
+
+        @UseCache({ getId: () => 'manual-large-value' })
+        manual(value: string): Promise<number> {
+          return Promise.resolve(value.length);
+        }
+      }
+
+      const subject = new Subject();
+      await subject.load(secret);
+      await subject.load(secret);
+      await subject.refresh(secret);
+      await subject.refresh(secret);
+      await subject.manual(secret);
+
+      assertEquals(warnings.length, 2);
+      const warning = warnings.flat().join(' ');
+      assertEquals(warning.includes('Subject#load'), true);
+      assertEquals(warning.includes('Subject#refresh'), true);
+      assertEquals(warning.includes('Subject#manual'), false);
+      assertEquals(warning.includes('65536'), true);
+      assertEquals(warning.includes('getId'), true);
+      assertEquals(warning.includes('never-log-this'), false);
+    } finally {
+      Logger.warn = originalWarn;
+    }
   });
 
   it('copies Reflect metadata to the wrapped method', () => {
