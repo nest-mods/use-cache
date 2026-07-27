@@ -258,9 +258,8 @@ dual-output design is validated.
 
 The package provides conditional exports for native ESM and CommonJS, with
 matching TypeScript declarations, source maps, and declaration maps for each
-branch. On Node.js 24, the CommonJS entry synchronously reuses the ESM
-implementation so mixed-format module graphs receive identical Nest class tokens
-and share `CacheService` state.
+branch. Each condition resolves directly to its independently compiled module
+graph.
 
 ## License
 
