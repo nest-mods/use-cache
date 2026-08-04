@@ -135,8 +135,51 @@ export class CatalogService {
 The default key is:
 
 ```text
-ClassName#methodName:JSON.stringify(arguments)
+ClassName#methodName:v1:<SHA-256 Base64URL digest>
 ```
+
+The digest covers every byte of a typed, length-delimited encoding of the method
+arguments, so raw argument values are not placed in Redis keys. The v1 default
+supports `null`, `undefined`, booleans, numbers, strings, valid `Date` values,
+Arrays, plain data objects, and record-like class instances. String identity
+uses exact UTF-16 code units. Array order is significant, sparse holes differ
+from explicit `undefined`, and object own-key order is significant.
+
+The digest is not encryption. Removing plaintext arguments from keys does not
+prevent someone who can inspect Redis from guessing low-entropy values and
+comparing their digests.
+
+Arrays must use their standard prototype and contain only indexed data
+properties. Objects are encoded from enumerable own string-keyed data fields;
+frozen and otherwise non-extensible data are supported. A record-like class
+instance uses the same identity as a plain object with those fields, so its
+class name and prototype methods do not affect the key. Repeated acyclic
+references are encoded by value.
+
+The encoder never invokes accessors, custom `toJSON` methods, or Proxy traps.
+Inputs whose useful identity would be lost or would require user code are not
+cacheable by default. This includes symbol-keyed conditions, cycles, BigInt,
+functions, invalid Dates, boxed primitives, custom serialization hooks, and
+built-in collections or binary views. Methods that depend on object identity or
+other state beyond the supported value semantics need a custom `getId`.
+
+Instance and static methods both use their declaring class name in the prefix.
+Class and method name pairs must be unique within one cache namespace.
+Symbol-named methods are rejected because local Symbol identity cannot produce a
+stable persisted prefix.
+
+Default-key inputs are limited to 64 KiB of canonical bytes, 64 levels of
+nesting, and 4096 entries per Array or object. If an argument is unsupported or
+over limit, `UseCache` bypasses cache reads and writes and still calls the
+decorated method. Use a custom `getId` when those calls should remain cacheable.
+Custom `getId` errors, cache backend errors, and decorated-method errors still
+propagate. A future change to the canonical identity rules will use a new
+protocol version instead of silently reusing v1 keys.
+
+These limits bound accepted canonical data, not every temporary allocation.
+JavaScript materializes an object's complete own-key list before its entry count
+can be checked, so callers should not treat the encoder as a memory sandbox for
+an already enormous or adversarial object.
 
 `@UseCache()` inherits the module TTL, which defaults to `5 seconds`. A cached
 value is reused unless it is `null` or `undefined`; values such as `false`, `0`,
@@ -178,7 +221,8 @@ export class CatalogService {
 ```
 
 For this example, `findOne('sku-1')` uses the key
-`CatalogService#findOne:sku-1`.
+`CatalogService#findOne:sku-1`. Custom IDs bypass the v1 default encoder and its
+input limits completely.
 
 ### Bypass caching conditionally
 
@@ -244,6 +288,7 @@ deno task check
 deno task build
 deno task test:unit
 deno task test:integration
+deno task performance
 ```
 
 The integration suite expects Redis at `redis://127.0.0.1:6379`. `REDIS_URL` may

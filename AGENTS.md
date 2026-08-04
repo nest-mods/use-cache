@@ -11,6 +11,7 @@ The main implementation areas are:
 - `src/index.ts`: the public package entry point and export boundary;
 - `src/use-cache.module.ts`: synchronous and asynchronous Nest registration;
 - `src/cache.service.ts`: the historical static cache API;
+- `src/cache-key.ts`: the internal versioned default-key protocol;
 - `src/use-cache.decorator.ts`: method-result caching behavior;
 - `test/unit/`: isolated service and decorator tests;
 - `test/integration/`: real Nest and Redis integration tests.
@@ -66,14 +67,40 @@ The main implementation areas are:
   or assume a configuration key.
 - Preserve the static `CacheService.cacheGet`, `cacheSet`, `cacheDel`, and
   `cacheReset` methods, including their initialization-time no-op behavior.
-- Preserve the default decorator key, the module-level default five-second TTL,
-  decorator TTL override precedence, and numeric TTL values in milliseconds.
+- Preserve the versioned default decorator key, the module-level default
+  five-second TTL, decorator TTL override precedence, and numeric TTL values in
+  milliseconds.
 - Treat only `null` and `undefined` as misses or skipped writes. `false`, `0`,
   and the empty string are valid cache values.
 - Keep `filter` as a complete cache bypass, preserve method `this` and
   arguments, and copy Reflect metadata to wrapped methods.
-- Propagate backend and decorated-method failures. Do not silently introduce
-  fail-open behavior, single-flight caching, or different key serialization.
+- Propagate custom `getId`, backend, and decorated-method failures. Default-key
+  inputs that the bounded encoder recognizes as uncacheable bypass cache reads
+  and writes without blocking the decorated method; do not extend this into
+  backend fail-open behavior or single-flight caching.
+- Keep the default key as
+  `ClassName#methodName:v1:<43-character Base64URL SHA-256 digest>`. Custom
+  `getId` suffixes remain unhashed and bypass the internal builder completely.
+- Use the declaring class name for instance and static methods, reject
+  symbol-named methods, and document that class/method name pairs must be unique
+  within one namespace.
+- v1 supports `null`, `undefined`, booleans, numbers, strings, valid Dates,
+  standard Arrays, plain data objects, and record-like class instances with
+  enumerable own data fields. Preserve exact UTF-16 strings, Array order, sparse
+  holes, object own-key order, and null-prototype object identity. Encode class
+  instances like their plain own-data projection; prototype methods and class
+  identity do not affect the key. Accept frozen data and repeated acyclic
+  references. Do not invoke getters, setters, custom `toJSON`, or Proxy traps.
+- Preserve v1's exact 64 KiB canonical-byte budget, depth 64, and 4096-entry
+  Array/object limits. The internal builder rejects unsupported values, boxed
+  primitives, accessors, symbol keys, cycles, and over-limit inputs with a
+  path-aware `TypeError` directing callers to `UseCache({ getId })`; the
+  decorator catches only those recognized input errors and executes the method
+  without caching. Document that object own-key enumeration is materialized
+  before the per-object entry limit and is not a hard preprocessing memory
+  bound.
+- Hash every canonical byte with SHA-256. Do not add approximate sampling. Any
+  identity-affecting change to canonical bytes or limits requires v2.
 - Any public behavior change requires focused BDD coverage and a README update.
 
 ## Verification
@@ -89,6 +116,7 @@ deno task check
 deno task build
 deno task test:unit
 deno task test:integration
+deno task performance
 git diff --check
 ```
 
@@ -104,6 +132,10 @@ git diff --check
   adapter's `SCAN`/`UNLINK` path, then disconnect it at suite teardown.
 - Never use `KEYS`, `FLUSHDB`, or `FLUSHALL` in tests. The repository must not
   start, bundle, or otherwise manage a developer's local Redis instance.
+- The Node.js performance harness loads `dist/esm/cache-key.js`, excludes
+  fixture construction and warmup from timing, measures 20 serial runs at the
+  object- and dense-array-heavy supported boundaries, targets p50 at or below
+  100 ms, and rejects p95 above 200 ms.
 
 ## Package contents
 
@@ -121,6 +153,8 @@ git diff --check
 
 - `.github/workflows/ci.yml` is both the PR/main workflow and the reusable full
   verification workflow. It runs quality, unit, and Redis integration checks.
+- `.github/workflows/performance.yml` runs the Node.js 24 cache-key performance
+  gate for pull requests and main pushes only; publishing does not reuse it.
 - `.github/workflows/publish.yml` runs only for pushed `v*` tags. The tag name
   without `v` must equal `package.json#version`.
 - Publishing reuses the complete CI workflow, then uses npm Trusted Publishing

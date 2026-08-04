@@ -14,6 +14,10 @@
       "command": "deno task 'build:*'"
     },
     "check": "deno check --quiet src/index.ts test/**/*.ts",
+    "performance": {
+      "dependencies": ["build"],
+      "command": "node test/performance/cache-key.performance.mjs"
+    },
     "test": {
       "dependencies": ["build"],
       "command": "deno task 'test:*'"
