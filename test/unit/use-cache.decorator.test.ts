@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import { SetMetadata } from '@nestjs/common';
-import { assertEquals, assertRejects } from '@std/assert';
+import { assertEquals, assertRejects, assertThrows } from '@std/assert';
 import { beforeEach, describe, it } from '@std/testing/bdd';
 
 import { CacheService } from '../../src/cache.service.ts';
@@ -28,9 +28,11 @@ describe('UseCache', () => {
     const subject = new Subject();
     assertEquals(await subject.load('one'), 'loaded:one');
     assertEquals(subject.calls, 1);
-    assertEquals(double.calls.get, ['Subject#load:["one"]']);
+    assertEquals(double.calls.get, [
+      'Subject#load:v1:xsPQS_PPiq1g-nLLKTu3cYonwG34KA7nfqGQPzRPIJg',
+    ]);
     assertEquals(double.calls.set, [{
-      key: 'Subject#load:["one"]',
+      key: 'Subject#load:v1:xsPQS_PPiq1g-nLLKTu3cYonwG34KA7nfqGQPzRPIJg',
       value: 'loaded:one',
       ttl: undefined,
     }]);
@@ -38,7 +40,7 @@ describe('UseCache', () => {
 
   it('treats false, zero, and the empty string as cache hits', async () => {
     for (const value of [false, 0, '']) {
-      const key = 'Subject#load:[]';
+      const key = 'Subject#load:v1:tFSCIktDmj1UjGU3iSm33MFqQiiFMLeyDVyBA8yHnRA';
       const double = createCacheDouble(new Map([[key, value]]));
       new CacheService(double.cache);
 
@@ -62,15 +64,16 @@ describe('UseCache', () => {
   it('bypasses cache get and set when the filter rejects the arguments', async () => {
     const double = createCacheDouble();
     new CacheService(double.cache);
+    const unsupported = Symbol('refresh');
 
     class Subject {
-      @UseCache({ filter: (enabled) => enabled })
-      load(_enabled: boolean): Promise<string> {
+      @UseCache({ filter: (value) => value !== unsupported })
+      load(_value: symbol): Promise<string> {
         return Promise.resolve('fresh');
       }
     }
 
-    assertEquals(await new Subject().load(false), 'fresh');
+    assertEquals(await new Subject().load(unsupported), 'fresh');
     assertEquals(double.calls.get, []);
     assertEquals(double.calls.set, []);
   });
@@ -78,23 +81,100 @@ describe('UseCache', () => {
   it('uses a custom id while preserving this and method arguments', async () => {
     const double = createCacheDouble();
     new CacheService(double.cache);
+    const unsupported = new Map([['id', 'a']]);
 
     class Subject {
       constructor(private readonly prefix: string) {}
 
-      @UseCache({ getId: (left, right) => `${left}:${right}`, ttl: 90 })
-      combine(left: string, right: string): Promise<string> {
-        return Promise.resolve(`${this.prefix}:${left}:${right}`);
+      @UseCache({
+        getId: (value: Map<string, string>, right: string) =>
+          `${value.get('id')}:${right}`,
+        ttl: 90,
+      })
+      combine(value: Map<string, string>, right: string): Promise<string> {
+        return Promise.resolve(`${this.prefix}:${value.get('id')}:${right}`);
       }
     }
 
-    assertEquals(await new Subject('subject').combine('a', 'b'), 'subject:a:b');
+    assertEquals(
+      await new Subject('subject').combine(unsupported, 'b'),
+      'subject:a:b',
+    );
     assertEquals(double.calls.get, ['Subject#combine:a:b']);
     assertEquals(double.calls.set, [{
       key: 'Subject#combine:a:b',
       value: 'subject:a:b',
       ttl: 90,
     }]);
+  });
+
+  it('uses the declaring class name for static methods', async () => {
+    const double = createCacheDouble();
+    new CacheService(double.cache);
+
+    class Alpha {
+      @UseCache()
+      static load(value: string): Promise<string> {
+        return Promise.resolve(`alpha:${value}`);
+      }
+    }
+
+    class Beta {
+      @UseCache()
+      static load(value: string): Promise<string> {
+        return Promise.resolve(`beta:${value}`);
+      }
+    }
+
+    assertEquals(await Alpha.load('x'), 'alpha:x');
+    assertEquals(await Beta.load('x'), 'beta:x');
+    assertEquals(double.calls.get, [
+      'Alpha#load:v1:MT_BQc81xFTftFNPVTBMeZAx0Vr7xpGlTcRkgO1BJmY',
+      'Beta#load:v1:MT_BQc81xFTftFNPVTBMeZAx0Vr7xpGlTcRkgO1BJmY',
+    ]);
+  });
+
+  it('rejects symbol-named methods because they lack a stable prefix', () => {
+    const methodName = Symbol('load');
+
+    assertThrows(
+      () => {
+        class Subject {
+          @UseCache()
+          [methodName](): Promise<string> {
+            return Promise.resolve('value');
+          }
+        }
+        return Subject;
+      },
+      TypeError,
+      'symbol-named methods',
+    );
+  });
+
+  it('does not access the cache or method when default key creation fails', async () => {
+    const double = createCacheDouble();
+    new CacheService(double.cache);
+
+    class Subject {
+      calls = 0;
+
+      @UseCache()
+      load(_unsupported: symbol): Promise<string> {
+        this.calls += 1;
+        return Promise.resolve('fresh');
+      }
+    }
+
+    const subject = new Subject();
+    await assertRejects(
+      () => subject.load(Symbol('unsupported')),
+      TypeError,
+      'UseCache({ getId })',
+    );
+    assertEquals(subject.calls, 0);
+    assertEquals(double.calls.get, []);
+    assertEquals(double.calls.set, []);
   });
 
   it('copies Reflect metadata to the wrapped method', () => {

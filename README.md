@@ -135,8 +135,35 @@ export class CatalogService {
 The default key is:
 
 ```text
-ClassName#methodName:JSON.stringify(arguments)
+ClassName#methodName:v1:<SHA-256 Base64URL digest>
 ```
+
+The digest covers every byte of a typed, length-delimited encoding of the method
+arguments, so raw argument values are not placed in Redis keys. The v1 default
+supports `null`, `undefined`, booleans, numbers, strings, Arrays, and plain data
+objects. String identity uses exact UTF-16 code units. Array order is
+significant, sparse holes differ from explicit `undefined`, and plain-object
+own-key order is significant.
+
+Arrays must use their standard prototype and contain only standard indexed data
+properties. Plain objects may use `Object.prototype` or a null prototype and
+must contain only standard own string-keyed data properties. Both must remain
+extensible. Accessors, symbol keys, proxies, repeated references, cycles,
+BigInt, functions, class instances, and built-in collections or binary views are
+not part of v1. Methods that depend on object identity or other state beyond
+these value semantics also need a custom `getId`.
+
+Instance and static methods both use their declaring class name in the prefix.
+Class and method name pairs must be unique within one cache namespace.
+Symbol-named methods are rejected because local Symbol identity cannot produce a
+stable persisted prefix.
+
+Default-key inputs are limited to 64 KiB of canonical bytes, 64 levels of
+nesting, and 4096 entries per Array or object. Unsupported or over-limit inputs
+throw a path-aware `TypeError` before any cache access or method call. Use a
+custom `getId` when a method needs a richer argument type or larger input. A
+future change to the canonical identity rules will use a new protocol version
+instead of silently reusing v1 keys.
 
 `@UseCache()` inherits the module TTL, which defaults to `5 seconds`. A cached
 value is reused unless it is `null` or `undefined`; values such as `false`, `0`,
@@ -178,7 +205,8 @@ export class CatalogService {
 ```
 
 For this example, `findOne('sku-1')` uses the key
-`CatalogService#findOne:sku-1`.
+`CatalogService#findOne:sku-1`. Custom IDs bypass the v1 default encoder and its
+input limits completely.
 
 ### Bypass caching conditionally
 
@@ -244,6 +272,7 @@ deno task check
 deno task build
 deno task test:unit
 deno task test:integration
+deno task performance
 ```
 
 The integration suite expects Redis at `redis://127.0.0.1:6379`. `REDIS_URL` may

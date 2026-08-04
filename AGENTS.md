@@ -11,6 +11,7 @@ The main implementation areas are:
 - `src/index.ts`: the public package entry point and export boundary;
 - `src/use-cache.module.ts`: synchronous and asynchronous Nest registration;
 - `src/cache.service.ts`: the historical static cache API;
+- `src/cache-key.ts`: the internal versioned default-key protocol;
 - `src/use-cache.decorator.ts`: method-result caching behavior;
 - `test/unit/`: isolated service and decorator tests;
 - `test/integration/`: real Nest and Redis integration tests.
@@ -66,14 +67,32 @@ The main implementation areas are:
   or assume a configuration key.
 - Preserve the static `CacheService.cacheGet`, `cacheSet`, `cacheDel`, and
   `cacheReset` methods, including their initialization-time no-op behavior.
-- Preserve the default decorator key, the module-level default five-second TTL,
-  decorator TTL override precedence, and numeric TTL values in milliseconds.
+- Preserve the versioned default decorator key, the module-level default
+  five-second TTL, decorator TTL override precedence, and numeric TTL values in
+  milliseconds.
 - Treat only `null` and `undefined` as misses or skipped writes. `false`, `0`,
   and the empty string are valid cache values.
 - Keep `filter` as a complete cache bypass, preserve method `this` and
   arguments, and copy Reflect metadata to wrapped methods.
 - Propagate backend and decorated-method failures. Do not silently introduce
-  fail-open behavior, single-flight caching, or different key serialization.
+  fail-open behavior or single-flight caching.
+- Keep the default key as
+  `ClassName#methodName:v1:<43-character Base64URL SHA-256 digest>`. Custom
+  `getId` suffixes remain unhashed and bypass the internal builder completely.
+- Use the declaring class name for instance and static methods, reject
+  symbol-named methods, and document that class/method name pairs must be unique
+  within one namespace.
+- v1 supports only `null`, `undefined`, booleans, numbers, strings, standard
+  extensible Arrays, and extensible plain data objects. Preserve exact UTF-16
+  strings, Array order, sparse holes, plain-object own-key order, and
+  null-prototype object identity. Do not invoke getters, setters, `toJSON`, or
+  Proxy traps.
+- Preserve v1's exact 64 KiB canonical-byte budget, depth 64, and 4096-entry
+  Array/object limits. Reject unsupported values, non-standard descriptors,
+  symbol keys, cycles, shared references, and over-limit inputs with a
+  path-aware `TypeError` directing callers to `UseCache({ getId })`.
+- Hash every canonical byte with SHA-256. Do not add approximate sampling. Any
+  identity-affecting change to canonical bytes or limits requires v2.
 - Any public behavior change requires focused BDD coverage and a README update.
 
 ## Verification
@@ -89,6 +108,7 @@ deno task check
 deno task build
 deno task test:unit
 deno task test:integration
+deno task performance
 git diff --check
 ```
 
@@ -104,6 +124,10 @@ git diff --check
   adapter's `SCAN`/`UNLINK` path, then disconnect it at suite teardown.
 - Never use `KEYS`, `FLUSHDB`, or `FLUSHALL` in tests. The repository must not
   start, bundle, or otherwise manage a developer's local Redis instance.
+- The Node.js performance harness loads `dist/esm/cache-key.js`, excludes
+  fixture construction and warmup from timing, measures 20 serial runs at the
+  object- and dense-array-heavy supported boundaries, targets p50 at or below
+  100 ms, and rejects p95 above 200 ms.
 
 ## Package contents
 
@@ -121,6 +145,8 @@ git diff --check
 
 - `.github/workflows/ci.yml` is both the PR/main workflow and the reusable full
   verification workflow. It runs quality, unit, and Redis integration checks.
+- `.github/workflows/performance.yml` runs the Node.js 24 cache-key performance
+  gate for pull requests and main pushes only; publishing does not reuse it.
 - `.github/workflows/publish.yml` runs only for pushed `v*` tags. The tag name
   without `v` must equal `package.json#version`.
 - Publishing reuses the complete CI workflow, then uses npm Trusted Publishing

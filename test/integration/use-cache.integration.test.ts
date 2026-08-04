@@ -15,6 +15,7 @@ import type { Cache } from 'cache-manager';
 import type { Keyv } from 'keyv';
 
 import { CacheService, UseCache, UseCacheModule } from '../../src/index.ts';
+import { createDefaultCacheKey } from '../../src/cache-key.ts';
 import { resolveRedisConnection } from './redis-test-context.ts';
 
 function onlyStore(cache: Cache): Keyv {
@@ -86,6 +87,7 @@ describe('UseCacheModule.forRoot Redis integration', () => {
     }
 
     const subject = new Subject();
+    await cache.set('Subject#load:["one"]', 'retired-key-value');
 
     assertEquals(await subject.load('one'), 'redis:one:1');
     assertEquals(await subject.load('one'), 'redis:one:1');
@@ -103,7 +105,9 @@ describe('UseCacheModule.forRoot Redis integration', () => {
     const startedAt = Date.now();
     await new Subject().load('module-ttl');
 
-    const expiresAt = await cache.ttl('Subject#load:["module-ttl"]');
+    const expiresAt = await cache.ttl(
+      createDefaultCacheKey('Subject#load', ['module-ttl']),
+    );
     const finishedAt = Date.now();
     assertEquals(
       typeof expiresAt === 'number' &&
