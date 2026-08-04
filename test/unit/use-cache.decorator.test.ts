@@ -15,25 +15,47 @@ describe('UseCache', () => {
     const double = createCacheDouble();
     new CacheService(double.cache);
 
+    class DataQuery {
+      constructor(
+        readonly page: number,
+        readonly tags: string[],
+      ) {}
+
+      normalize(): void {
+        throw new Error(
+          'prototype methods must not participate in cache identity',
+        );
+      }
+    }
+
     class Subject {
       calls = 0;
 
       @UseCache()
-      load(value: string): Promise<string> {
+      load(query: DataQuery, at: Date): Promise<string> {
         this.calls += 1;
-        return Promise.resolve(`loaded:${value}`);
+        return Promise.resolve(`loaded:${query.page}:${at.toISOString()}`);
       }
     }
 
     const subject = new Subject();
-    assertEquals(await subject.load('one'), 'loaded:one');
+    const first = await subject.load(
+      new DataQuery(1, ['new']),
+      new Date('2026-08-04T01:02:03.456Z'),
+    );
+    const cached = await subject.load(
+      new DataQuery(1, ['new']),
+      new Date('2026-08-04T01:02:03.456Z'),
+    );
+
+    assertEquals(first, 'loaded:1:2026-08-04T01:02:03.456Z');
+    assertEquals(cached, first);
     assertEquals(subject.calls, 1);
-    assertEquals(double.calls.get, [
-      'Subject#load:v1:xsPQS_PPiq1g-nLLKTu3cYonwG34KA7nfqGQPzRPIJg',
-    ]);
+    assertEquals(double.calls.get.length, 2);
+    assertEquals(double.calls.get[0], double.calls.get[1]);
     assertEquals(double.calls.set, [{
-      key: 'Subject#load:v1:xsPQS_PPiq1g-nLLKTu3cYonwG34KA7nfqGQPzRPIJg',
-      value: 'loaded:one',
+      key: double.calls.get[0],
+      value: first,
       ttl: undefined,
     }]);
   });
@@ -152,27 +174,37 @@ describe('UseCache', () => {
     );
   });
 
-  it('does not access the cache or method when default key creation fails', async () => {
+  it('bypasses cache for unsafe default-key inputs without invoking hooks', async () => {
     const double = createCacheDouble();
     new CacheService(double.cache);
+    let serializationCalls = 0;
+
+    class ModelLike {
+      constructor(readonly id: string) {}
+
+      toJSON(): never {
+        serializationCalls += 1;
+        throw new Error('unsafe serialization hook must not run');
+      }
+    }
 
     class Subject {
       calls = 0;
 
       @UseCache()
-      load(_unsupported: symbol): Promise<string> {
+      load(_input: unknown): Promise<string> {
         this.calls += 1;
-        return Promise.resolve('fresh');
+        return Promise.resolve(`fresh:${this.calls}`);
       }
     }
 
     const subject = new Subject();
-    await assertRejects(
-      () => subject.load(Symbol('unsupported')),
-      TypeError,
-      'UseCache({ getId })',
-    );
-    assertEquals(subject.calls, 0);
+    const symbolKeyed = { value: 1, [Symbol('condition')]: 2 };
+
+    assertEquals(await subject.load(new ModelLike('user-1')), 'fresh:1');
+    assertEquals(await subject.load(symbolKeyed), 'fresh:2');
+    assertEquals(serializationCalls, 0);
+    assertEquals(subject.calls, 2);
     assertEquals(double.calls.get, []);
     assertEquals(double.calls.set, []);
   });

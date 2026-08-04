@@ -74,23 +74,31 @@ The main implementation areas are:
   and the empty string are valid cache values.
 - Keep `filter` as a complete cache bypass, preserve method `this` and
   arguments, and copy Reflect metadata to wrapped methods.
-- Propagate backend and decorated-method failures. Do not silently introduce
-  fail-open behavior or single-flight caching.
+- Propagate custom `getId`, backend, and decorated-method failures. Default-key
+  inputs that the bounded encoder recognizes as uncacheable bypass cache reads
+  and writes without blocking the decorated method; do not extend this into
+  backend fail-open behavior or single-flight caching.
 - Keep the default key as
   `ClassName#methodName:v1:<43-character Base64URL SHA-256 digest>`. Custom
   `getId` suffixes remain unhashed and bypass the internal builder completely.
 - Use the declaring class name for instance and static methods, reject
   symbol-named methods, and document that class/method name pairs must be unique
   within one namespace.
-- v1 supports only `null`, `undefined`, booleans, numbers, strings, standard
-  extensible Arrays, and extensible plain data objects. Preserve exact UTF-16
-  strings, Array order, sparse holes, plain-object own-key order, and
-  null-prototype object identity. Do not invoke getters, setters, `toJSON`, or
-  Proxy traps.
+- v1 supports `null`, `undefined`, booleans, numbers, strings, valid Dates,
+  standard Arrays, plain data objects, and record-like class instances with
+  enumerable own data fields. Preserve exact UTF-16 strings, Array order, sparse
+  holes, object own-key order, and null-prototype object identity. Encode class
+  instances like their plain own-data projection; prototype methods and class
+  identity do not affect the key. Accept frozen data and repeated acyclic
+  references. Do not invoke getters, setters, custom `toJSON`, or Proxy traps.
 - Preserve v1's exact 64 KiB canonical-byte budget, depth 64, and 4096-entry
-  Array/object limits. Reject unsupported values, non-standard descriptors,
-  symbol keys, cycles, shared references, and over-limit inputs with a
-  path-aware `TypeError` directing callers to `UseCache({ getId })`.
+  Array/object limits. The internal builder rejects unsupported values, boxed
+  primitives, accessors, symbol keys, cycles, and over-limit inputs with a
+  path-aware `TypeError` directing callers to `UseCache({ getId })`; the
+  decorator catches only those recognized input errors and executes the method
+  without caching. Document that object own-key enumeration is materialized
+  before the per-object entry limit and is not a hard preprocessing memory
+  bound.
 - Hash every canonical byte with SHA-256. Do not add approximate sampling. Any
   identity-affecting change to canonical bytes or limits requires v2.
 - Any public behavior change requires focused BDD coverage and a README update.

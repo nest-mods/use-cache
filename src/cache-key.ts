@@ -23,10 +23,13 @@ const enum Tag {
   Hole = 7,
   Object = 8,
   NullObject = 9,
+  Date = 10,
 }
 
+class CacheKeyInputError extends TypeError {}
+
 function fail(path: string, reason: string): never {
-  throw new TypeError(
+  throw new CacheKeyInputError(
     `Cannot create a default cache key for ${path}: ${reason}. ` +
       'Provide UseCache({ getId }) for this method.',
   );
@@ -100,7 +103,7 @@ class CanonicalHashWriter {
 }
 
 interface EncodingContext {
-  readonly seen: WeakMap<object, string>;
+  readonly active: WeakMap<object, string>;
   readonly writer: CanonicalHashWriter;
 }
 
@@ -112,30 +115,53 @@ function propertyPath(parent: string, key: string, index: number): string {
   return `${parent}[property ${index}]`;
 }
 
-function assertNewReference(
+function enterReference(
   value: object,
   path: string,
   context: EncodingContext,
 ): void {
-  const firstPath = context.seen.get(value);
+  const firstPath = context.active.get(value);
   if (firstPath !== undefined) {
-    fail(path, `reference was already encountered at ${firstPath}`);
+    fail(path, `cyclic reference points to ${firstPath}`);
   }
-  context.seen.set(value, path);
+  context.active.set(value, path);
 }
 
-function assertStandardDataDescriptor(
+function assertDataDescriptor(
   descriptor: PropertyDescriptor | undefined,
   path: string,
 ): asserts descriptor is PropertyDescriptor & { value: unknown } {
   if (descriptor === undefined || !('value' in descriptor)) {
     fail(path, 'accessor properties are not supported');
   }
-  if (
-    descriptor.configurable !== true || descriptor.enumerable !== true ||
-    descriptor.writable !== true
-  ) {
-    fail(path, 'non-standard property descriptors are not supported');
+}
+
+function assertSafeObjectProtocol(value: object, path: string): void {
+  let current: object | null = value;
+  let level = 0;
+
+  while (current !== null) {
+    if (level > CACHE_KEY_LIMITS.depth) {
+      fail(path, `prototype chain exceeds depth ${CACHE_KEY_LIMITS.depth}`);
+    }
+    if (nodeTypes.isProxy(current)) {
+      fail(path, 'Proxy prototypes are not supported');
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(current, 'toJSON');
+    if (
+      descriptor !== undefined &&
+      (!('value' in descriptor) || typeof descriptor.value === 'function')
+    ) {
+      fail(`${path}.toJSON`, 'toJSON methods are not supported');
+    }
+    if (
+      Object.getOwnPropertyDescriptor(current, Symbol.toStringTag) !== undefined
+    ) {
+      fail(path, 'custom object brands are not supported');
+    }
+
+    current = Object.getPrototypeOf(current);
+    level += 1;
   }
 }
 
@@ -158,55 +184,54 @@ function encodeArray(
   if (Object.getPrototypeOf(value) !== Array.prototype) {
     fail(path, 'Array subclasses are not supported');
   }
-  if (!Object.isExtensible(value)) {
-    fail(path, 'non-extensible Arrays are not supported');
-  }
-
-  assertNewReference(value, path, context);
-  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
-  const length = lengthDescriptor?.value;
-  if (
-    lengthDescriptor?.configurable !== false ||
-    lengthDescriptor.enumerable !== false ||
-    lengthDescriptor.writable !== true ||
-    typeof length !== 'number'
-  ) {
-    fail(path, 'non-standard Array length is not supported');
-  }
-  if (length > CACHE_KEY_LIMITS.entries) {
-    fail(path, `collection exceeds ${CACHE_KEY_LIMITS.entries} entries`);
-  }
-
-  const keys = Reflect.ownKeys(value);
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'symbol') {
-      fail(path, 'symbol keys are not supported');
-    }
-    const index = Number(key);
+  enterReference(value, path, context);
+  try {
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+    const length = lengthDescriptor?.value;
     if (
-      !Number.isInteger(index) || index < 0 || index >= length ||
-      String(index) !== key
+      lengthDescriptor?.configurable !== false ||
+      lengthDescriptor.enumerable !== false ||
+      typeof length !== 'number'
     ) {
-      fail(path, 'custom Array properties are not supported');
+      fail(path, 'non-standard Array length is not supported');
     }
-    assertStandardDataDescriptor(
-      Object.getOwnPropertyDescriptor(value, key),
-      `${path}[${key}]`,
-    );
-  }
+    if (length > CACHE_KEY_LIMITS.entries) {
+      fail(path, `collection exceeds ${CACHE_KEY_LIMITS.entries} entries`);
+    }
 
-  context.writer.writeByte(Tag.Array, path);
-  context.writer.writeUint32(length, path);
-  for (let index = 0; index < length; index += 1) {
-    const elementPath = `${path}[${index}]`;
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (descriptor === undefined) {
-      context.writer.writeByte(Tag.Hole, elementPath);
-      continue;
+    const keys = Reflect.ownKeys(value);
+    for (const key of keys) {
+      if (key === 'length') continue;
+      if (typeof key === 'symbol') {
+        fail(path, 'symbol keys are not supported');
+      }
+      const index = Number(key);
+      if (
+        !Number.isInteger(index) || index < 0 || index >= length ||
+        String(index) !== key
+      ) {
+        fail(path, 'custom Array properties are not supported');
+      }
+      assertDataDescriptor(
+        Object.getOwnPropertyDescriptor(value, key),
+        `${path}[${key}]`,
+      );
     }
-    assertStandardDataDescriptor(descriptor, elementPath);
-    encodeValue(descriptor.value, elementPath, depth + 1, context);
+
+    context.writer.writeByte(Tag.Array, path);
+    context.writer.writeUint32(length, path);
+    for (let index = 0; index < length; index += 1) {
+      const elementPath = `${path}[${index}]`;
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (descriptor === undefined) {
+        context.writer.writeByte(Tag.Hole, elementPath);
+        continue;
+      }
+      assertDataDescriptor(descriptor, elementPath);
+      encodeValue(descriptor.value, elementPath, depth + 1, context);
+    }
+  } finally {
+    context.active.delete(value);
   }
 }
 
@@ -217,36 +242,56 @@ function encodeObject(
   context: EncodingContext,
 ): void {
   const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
-    fail(path, 'only plain data objects are supported');
-  }
-  if (!Object.isExtensible(value)) {
-    fail(path, 'non-extensible objects are not supported');
+  assertSafeObjectProtocol(value, path);
+  if (Object.prototype.toString.call(value) !== '[object Object]') {
+    fail(
+      path,
+      'only plain objects and record-like class instances are supported',
+    );
   }
 
-  assertNewReference(value, path, context);
-  const keys = Reflect.ownKeys(value);
-  if (keys.length > CACHE_KEY_LIMITS.entries) {
-    fail(path, `collection exceeds ${CACHE_KEY_LIMITS.entries} entries`);
-  }
-  for (const key of keys) {
-    if (typeof key === 'symbol') {
-      fail(path, 'symbol keys are not supported');
+  enterReference(value, path, context);
+  try {
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > CACHE_KEY_LIMITS.entries) {
+      fail(path, `collection exceeds ${CACHE_KEY_LIMITS.entries} entries`);
     }
-  }
+    for (const key of keys) {
+      if (typeof key === 'symbol') {
+        fail(path, 'symbol keys are not supported');
+      }
+    }
 
-  context.writer.writeByte(
-    prototype === null ? Tag.NullObject : Tag.Object,
-    path,
-  );
-  context.writer.writeUint32(keys.length, path);
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index] as string;
-    const childPath = propertyPath(path, key, index);
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    assertStandardDataDescriptor(descriptor, childPath);
-    encodeString(key, childPath, context.writer);
-    encodeValue(descriptor.value, childPath, depth + 1, context);
+    const entries = keys.flatMap((key, index) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor?.enumerable !== true) return [];
+      const childPath = propertyPath(path, key as string, index);
+      assertDataDescriptor(descriptor, childPath);
+      return [{ key: key as string, descriptor, childPath }];
+    });
+    if (
+      prototype !== Object.prototype && prototype !== null &&
+      entries.length === 0
+    ) {
+      fail(path, 'record-like class instances need enumerable data fields');
+    }
+
+    context.writer.writeByte(
+      prototype === null ? Tag.NullObject : Tag.Object,
+      path,
+    );
+    context.writer.writeUint32(entries.length, path);
+    for (const entry of entries) {
+      encodeString(entry.key, entry.childPath, context.writer);
+      encodeValue(
+        entry.descriptor.value,
+        entry.childPath,
+        depth + 1,
+        context,
+      );
+    }
+  } finally {
+    context.active.delete(value);
   }
 }
 
@@ -293,6 +338,15 @@ function encodeValue(
   if (nodeTypes.isProxy(value)) {
     fail(path, 'Proxy values are not supported');
   }
+  if (nodeTypes.isDate(value)) {
+    const time = Date.prototype.getTime.call(value);
+    if (!Number.isFinite(time)) {
+      fail(path, 'invalid Dates are not supported');
+    }
+    context.writer.writeByte(Tag.Date, path);
+    context.writer.writeNumber(time, path);
+    return;
+  }
   if (Array.isArray(value)) {
     encodeArray(value, path, depth, context);
     return;
@@ -309,7 +363,7 @@ export function createDefaultCacheKey(
   }
 
   const context: EncodingContext = {
-    seen: new WeakMap(),
+    active: new WeakMap(),
     writer: new CanonicalHashWriter(),
   };
   context.writer.writeByte(Tag.Array, 'args');
@@ -319,4 +373,16 @@ export function createDefaultCacheKey(
   }
 
   return `${prefix}:${CACHE_KEY_VERSION}:${context.writer.digest()}`;
+}
+
+export function tryCreateDefaultCacheKey(
+  prefix: string,
+  args: readonly unknown[],
+): string | undefined {
+  try {
+    return createDefaultCacheKey(prefix, args);
+  } catch (error) {
+    if (error instanceof CacheKeyInputError) return undefined;
+    throw error;
+  }
 }

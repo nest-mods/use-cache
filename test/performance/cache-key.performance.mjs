@@ -60,8 +60,8 @@ function maximizePayload(args, setPayload) {
 function createObjectBoundaryFixture() {
   const value = Object.fromEntries(
     Array.from(
-      { length: CACHE_KEY_LIMITS.entries - 2 },
-      (_, index) => [String(index), undefined],
+      { length: CACHE_KEY_LIMITS.entries / 2 - 2 },
+      (_, index) => [String(index), index],
     ),
   );
   value.nested = nestedArray(CACHE_KEY_LIMITS.depth - 1);
@@ -70,10 +70,9 @@ function createObjectBoundaryFixture() {
 }
 
 function createDenseArrayBoundaryFixture() {
-  // Fifteen full children maximize descriptor work within the byte budget.
   const value = Array.from(
-    { length: 15 },
-    () => new Array(CACHE_KEY_LIMITS.entries).fill(undefined),
+    { length: CACHE_KEY_LIMITS.entries - 2 },
+    (_, index) => index,
   );
   value.push(nestedArray(CACHE_KEY_LIMITS.depth - 1), '');
   const payloadIndex = value.length - 1;

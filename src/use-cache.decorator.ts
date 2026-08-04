@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type ms from 'ms';
 
-import { createDefaultCacheKey } from './cache-key.ts';
+import { tryCreateDefaultCacheKey } from './cache-key.ts';
 import { CacheService } from './cache.service.ts';
 import { copyMetadata } from './copy-metadata.ts';
 
@@ -40,7 +40,10 @@ export function UseCache(options?: Partial<UseCacheOptions>) {
 
       const key = resolvedOptions.getId
         ? `${prefix}:${resolvedOptions.getId(...args)}`
-        : createDefaultCacheKey(prefix, args);
+        : tryCreateDefaultCacheKey(prefix, args);
+      if (key === undefined) {
+        return fn.apply(this, args);
+      }
       let result = await CacheService.cacheGet(key);
       if (result === null || result === undefined) {
         Logger.debug(`missing ${key}, calling method...`, 'UseCache');

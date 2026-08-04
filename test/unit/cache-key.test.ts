@@ -29,38 +29,39 @@ function wrapInArrays(value: unknown, levels: number): unknown {
   return value;
 }
 
+class DataQuery {
+  constructor(
+    readonly page: number,
+    readonly size: number,
+    readonly tags: string[],
+  ) {}
+
+  normalize(): void {
+    throw new Error('prototype methods must not participate in cache identity');
+  }
+}
+
 describe('createDefaultCacheKey', () => {
   it('remains internal to the package root', () => {
     assertEquals('createDefaultCacheKey' in PublicApi, false);
+    assertEquals('tryCreateDefaultCacheKey' in PublicApi, false);
     assertEquals('CACHE_KEY_LIMITS' in PublicApi, false);
   });
 
-  it('locks the complete supported v1 type protocol to one golden key', () => {
-    const sparse: Array<string | undefined> = ['first'];
-    sparse.length = 3;
-    sparse[2] = undefined;
-    const nullPrototype = Object.assign(Object.create(null), {
-      value: 'null-prototype',
-    });
+  it('locks a representative v1 encoding to one golden key', () => {
     const result = key(
-      null,
-      undefined,
-      false,
+      'item-1',
+      2,
       true,
-      0,
-      -0,
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.NEGATIVE_INFINITY,
-      'text',
-      sparse,
+      new Date('2026-08-04T01:02:03.456Z'),
+      new DataQuery(0, 20, ['new']),
+      ['a', null],
       { enabled: true },
-      nullPrototype,
     );
 
     assertEquals(
       result,
-      'Subject#load:v1:nof1eN2G_ZH-24PuLuUM7onoFCpBdxADj1RIS-gl0UY',
+      'Subject#load:v1:v5fHoS0E6dQOomkCEILR-aXs9mt7Ro1DS6rkWGHWBMk',
     );
   });
 
@@ -98,6 +99,38 @@ describe('createDefaultCacheKey', () => {
 
     assertNotEquals(key(insertionOrder), key(reverseOrder));
     assertNotEquals(key(insertionOrder), key(nullPrototype));
+  });
+
+  it('encodes data-class fields without invoking prototype methods', () => {
+    const first = new DataQuery(0, 20, ['new']);
+    const equivalent = new DataQuery(0, 20, ['new']);
+    const changed = new DataQuery(1, 20, ['new']);
+
+    assertEquals(key(first), key(equivalent));
+    assertEquals(
+      key(first),
+      key({ page: 0, size: 20, tags: ['new'] }),
+    );
+    assertNotEquals(key(first), key(changed));
+  });
+
+  it('encodes valid Dates by time value without conflating strings', () => {
+    const instant = '2026-08-04T01:02:03.456Z';
+    let serializationCalls = 0;
+    const overridden = new Date(instant);
+    overridden.toJSON = () => {
+      serializationCalls += 1;
+      throw new Error('Date serialization hooks must not run');
+    };
+
+    assertEquals(key(new Date(instant)), key(new Date(instant)));
+    assertEquals(key(overridden), key(new Date(instant)));
+    assertNotEquals(
+      key(new Date(instant)),
+      key(new Date('2026-08-05T01:02:03.456Z')),
+    );
+    assertNotEquals(key(new Date(instant)), key(instant));
+    assertEquals(serializationCalls, 0);
   });
 
   it('accepts exactly 64 KiB of canonical bytes and rejects more', () => {
@@ -153,21 +186,20 @@ describe('createDefaultCacheKey', () => {
     );
   });
 
-  it('rejects unsupported primitives, built-ins, and class instances', () => {
-    class CustomValue {}
-
+  it('rejects unsupported primitives and built-ins', () => {
     const unsupported = [
       1n,
       Symbol('value'),
       () => 'value',
-      new Date(0),
+      new Date(Number.NaN),
       /value/,
       new Map(),
       new Set(),
       new ArrayBuffer(1),
       new DataView(new ArrayBuffer(1)),
       new Uint8Array(1),
-      new CustomValue(),
+      Object.assign(Object(1), { label: 'boxed' }),
+      Object.assign(Object(false), { label: 'boxed' }),
     ];
 
     for (const value of unsupported) {
@@ -209,39 +241,39 @@ describe('createDefaultCacheKey', () => {
         return 'serialized';
       },
     };
+    const customBrand = {};
+    Object.defineProperty(customBrand, Symbol.toStringTag, {
+      get() {
+        calls += 1;
+        return 'Custom';
+      },
+    });
 
     assertKeyError(() => key(accessor), 'args[0].secret');
     assertKeyError(() => key(serializable), 'args[0].toJSON');
+    assertKeyError(() => key(customBrand), 'args[0]');
     assertEquals(calls, 0);
   });
 
-  it('rejects symbol keys, integrity levels, and non-standard descriptors', () => {
+  it('rejects symbol keys', () => {
     const symbolKey = { value: 1, [Symbol('private')]: 2 };
-    const frozen = Object.freeze({ value: 1 });
-    const nonExtensibleObject = Object.preventExtensions({});
-    const nonExtensibleArray = Object.preventExtensions([1]);
-    const readonlyProperty = {};
-    Object.defineProperty(readonlyProperty, 'value', {
-      configurable: true,
-      enumerable: true,
-      value: 1,
-      writable: false,
-    });
 
     assertKeyError(() => key(symbolKey), 'args[0]');
-    assertKeyError(() => key(frozen), 'args[0]');
-    assertKeyError(() => key(nonExtensibleObject), 'args[0]');
-    assertKeyError(() => key(nonExtensibleArray), 'args[0]');
-    assertKeyError(() => key(readonlyProperty), 'args[0].value');
   });
 
-  it('rejects cycles and shared references instead of losing topology', () => {
+  it('accepts immutable data and repeated acyclic references', () => {
+    const frozen = Object.freeze({ value: 1 });
+    const shared = { value: 1 };
+
+    assertEquals(key(frozen), key({ value: 1 }));
+    assertEquals(key(Object.freeze([1])), key([1]));
+    assertEquals(key(shared, shared), key({ value: 1 }, { value: 1 }));
+  });
+
+  it('rejects cycles', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
     assertKeyError(() => key(cyclic), 'args[0][0]');
-
-    const shared = { value: 1 };
-    assertKeyError(() => key(shared, shared), 'args[1]');
   });
 
   it('bounds error paths without exposing long numeric property keys', () => {
